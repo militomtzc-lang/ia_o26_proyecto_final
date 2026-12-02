@@ -34,7 +34,8 @@ def estandarizar(smiles):
     mol = rdMolStandardize.LargestFragmentChooser().choose(mol)
     mol = rdMolStandardize.Uncharger().uncharge(mol)
     Chem.SanitizeMol(mol)
-    return mol
+    # reconstruir desde SMILES: limpia propiedades internas que rompen MurckoDecompose en algunos builds
+    return Chem.MolFromSmiles(Chem.MolToSmiles(mol))
 
 
 def cargar_limpio(ruta=CSV):
