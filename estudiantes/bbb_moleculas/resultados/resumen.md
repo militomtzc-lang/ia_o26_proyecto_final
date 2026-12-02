@@ -3,7 +3,7 @@
 Datos tras limpieza: {'filas_csv': 2050, 'validos': 2039, 'invalidos': 11, 'contradictorios_eliminados': 29, 'finales': 1928, 'duplicados_eliminados': 82, 'positivos': 1474, 'scaffolds_distintos': 1012}
 
 | modelo | split | ROC-AUC | PR-AUC | MCC | bal. acc. |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | LR (descriptores) | azar | 0.844 ± 0.037 | 0.928 ± 0.025 | 0.531 ± 0.080 | 0.745 ± 0.052 |
 | LR (descriptores) | scaffold | 0.842 ± 0.055 | 0.927 ± 0.031 | 0.502 ± 0.119 | 0.746 ± 0.060 |
 | LR (descriptores) | scaffold_det | 0.659 ± 0.000 | 0.676 ± 0.000 | 0.250 ± 0.000 | 0.620 ± 0.000 |
