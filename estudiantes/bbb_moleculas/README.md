@@ -27,8 +27,25 @@ python scripts/descargar_datos.py
 
 ## Cómo funciona
 
-Pendiente. Plan: descriptores y huellas con RDKit → regresión logística / random forest (baseline) →
-red sobre grafos → app web que dibuja la molécula y muestra la predicción con su incertidumbre.
+1. `src/datos.py`: limpia BBBP (SMILES inválidos, fragmento mayor, neutralizar, canonicalizar, deduplicar y quitar
+   duplicados con etiquetas contradictorias: de 2 050 filas quedan 1 928) y calcula huellas Morgan y descriptores RDKit.
+2. `src/evaluar.py`: compara tres separaciones 80/10/10: al azar, scaffold aleatorizado (con semilla) y scaffold
+   determinista estilo MoleculeNet. Modelos: mayoritaria, TPSA+MW, regresión logística y random forest sobre huellas
+   y descriptores. Métricas: ROC-AUC, PR-AUC, MCC y accuracy balanceada (umbral elegido en validación).
+3. Pendiente: app web que dibuja la molécula y muestra la predicción con su incertidumbre; red sobre grafos opcional.
+
+Para reproducir la tabla (necesita `pip install -r requirements.txt` y haber descargado los datos):
+
+```bash
+python -m src.evaluar --semillas 10   # escribe resultados/resultados.csv y resultados/resumen.md
+```
+
+## Resultados preliminares
+
+Ver `resultados/resumen.md`. Resumen: con huellas, el AUC cae de ~0.92 (azar) a ~0.69 (scaffold determinista), y bajo
+ese split un modelo de solo TPSA + peso molecular iguala al random forest. El scaffold aleatorizado es mucho más
+benigno (~0.90). El scaffold determinista depende del orden de filas del CSV (desempate) y tiene una sola partición,
+así que su desviación solo refleja la aleatoriedad del modelo.
 
 ## Reparto
 

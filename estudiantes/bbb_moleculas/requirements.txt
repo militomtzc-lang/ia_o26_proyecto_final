@@ -1,1 +1,4 @@
-# Una librería por línea, con versión: numpy==2.1.3
+rdkit==2026.9.3
+scikit-learn==1.9.1
+numpy==2.5.5
+scipy==1.18.1
