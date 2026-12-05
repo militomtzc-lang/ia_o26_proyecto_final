@@ -11,6 +11,29 @@ docker compose up --build
 
 Y luego abre <http://localhost:8000>. (Por ahora es el ejemplo de la plantilla; la app llega después del baseline.)
 
+### Reproducir el benchmark
+
+Los splits son **congelados** y se versionan en `congelados/splits.json`. La ruta de trabajo del pipeline es
+`datos/splits.json`, y `datos/` no se sube (es la convención de la plantilla y `herramientas/revisar.py` la exige),
+así que lo primero es restaurar esa copia:
+
+```bash
+cp congelados/splits.json datos/splits.json
+```
+
+Nunca se corre `src/02_splits.py` para obtenerla: ese script los **recalcula**, y los splits congelados son los que
+sostienen todos los números reportados. Falla a propósito si `datos/splits.json` ya existe.
+
+Con los splits en su sitio, y una vez que `datos/moleculas.parquet` y las matrices de `datos/embeddings/` existen
+(`src/01_limpia.py`, `src/03_embed.py` y `src/03_embed_chemberta.py`):
+
+```bash
+python src/01b_descriptores.py --raiz datos   # descriptores RDKit para el probing
+python src/04_base.py         --raiz datos
+python src/05_stack.py        --raiz datos
+python src/06_probe.py        --raiz datos
+```
+
 ## Datos y modelos
 
 - **BBBP** (Blood-Brain Barrier Penetration), de MoleculeNet: ~2 050 moléculas en SMILES con etiqueta binaria `p_np`
