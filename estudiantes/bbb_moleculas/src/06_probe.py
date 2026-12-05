@@ -1,8 +1,11 @@
 """Probing lineal: ridge de cada embedding a cada descriptor RDKit, R² por fold.
 
-Incluye `encoder_aleatorio` como fila de control. Si una representación no
-supera al encoder aleatorio en el probing, no tiene información estructural que
+Incluye `chemberta_aleatorio` como fila de control. Si una representación no
+supera al control aleatorio en el probing, no tiene información estructural que
 las huellas no tengan ya, y eso es la explicación del benchmark.
+
+Los descriptores los escribe `src/01b_descriptores.py` (o `src/sintetico.py` en
+el sandbox), con su checksum al lado.
 
     python src/06_probe.py --raiz sintetico
 """
@@ -25,24 +28,12 @@ def main(argv=None) -> int:
 
     ctx = comun.cargar_contexto(rutas)
 
-    ruta_desc = rutas.raiz / "descriptores.parquet"
-    if not ruta_desc.is_file():
-        raise FileNotFoundError(
-            f"falta {ruta_desc}. Lo escribe 01_limpia.py (o el generador "
-            "sintetico) con los descriptores RDKit de cada molecula."
-        )
-    tabla_desc = pd.read_parquet(ruta_desc)
-
-    # Las filas del parquet de descriptores tienen que venir en el MISMO orden
-    # canónico que las moléculas. Si no, el probing aprendería a predecir el
-    # descriptor de otra molécula y daría R² cercano a cero sin que nada falle.
-    if list(tabla_desc["inchikey"]) != ctx.claves:
-        raise comun.ErrorDeChecksum(
-            "descriptores.parquet no esta en el orden canonico de moleculas"
-        )
-
-    nombres_desc = [c for c in tabla_desc.columns if c != "inchikey"]
-    descriptores = {c: tabla_desc[c].to_numpy() for c in nombres_desc}
+    # Los descriptores pasan por el mismo contrato que las matrices: checksum
+    # declarado, número de filas y orden canónico. `cargar_descriptores` falla
+    # si alguno no cuadra; no hay camino para cargarlos sin esa comprobación.
+    nombres_desc, descriptores = comun.cargar_descriptores(
+        rutas, ctx.checksum, ctx.claves
+    )
 
     manifest = comun.leer_manifest(rutas)
     matrices = {

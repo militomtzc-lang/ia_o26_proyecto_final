@@ -57,6 +57,21 @@ class Rutas:
         return self.raiz / "moleculas.parquet"
 
     @property
+    def descriptores(self) -> Path:
+        return self.raiz / "descriptores.parquet"
+
+    @property
+    def descriptores_manifest(self) -> Path:
+        """Checksum de la lista de moléculas del parquet de descriptores.
+
+        Va al lado del parquet y no en `manifests/`, que es sólo para matrices
+        de representaciones. El motivo de que exista es el mismo: sin él, un
+        parquet calculado sobre otra lista de moléculas se carga en silencio y
+        el probing aprende a predecir el descriptor de otra molécula.
+        """
+        return self.raiz / "descriptores.manifest.json"
+
+    @property
     def embeddings(self) -> Path:
         return self.raiz / "embeddings"
 
@@ -306,6 +321,106 @@ def cargar_matriz(rutas: Rutas, nombre: str, checksum_esperado: str) -> np.ndarr
             f"{_campo(entrada, CLAVES_N_MOLECULAS, nombre)}"
         )
     return X
+
+
+# --------------------------------------------------------------- descriptores
+
+
+def escribir_descriptores(rutas: Rutas, claves, nombres, D) -> Path:
+    """Escribe `descriptores.parquet` MÁS su checksum, en una sola operación.
+
+    Los dos archivos se escriben aquí y sólo aquí, para que no exista un parquet
+    de descriptores sin checksum al lado. Es el mismo invariante que el de las
+    matrices: el dato y la prueba de sobre qué moléculas se calculó van juntos.
+    """
+    import pandas as pd
+
+    claves = list(claves)
+    nombres = list(nombres)
+    D = np.asarray(D)
+    if D.shape != (len(claves), len(nombres)):
+        raise ValueError(
+            f"D tiene forma {D.shape} y se esperaba "
+            f"({len(claves)}, {len(nombres)})"
+        )
+    verificar_orden_canonico(claves)
+    rutas.raiz.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(D, columns=nombres).assign(inchikey=claves).to_parquet(
+        rutas.descriptores, index=False
+    )
+    rutas.descriptores_manifest.write_text(
+        json.dumps(
+            {
+                "archivo": rutas.descriptores.name,
+                "checksum_moleculas": checksum_moleculas(claves),
+                "checksum_formula": FORMULA_CHECKSUM,
+                "n_moleculas": len(claves),
+                "descriptores": nombres,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return rutas.descriptores
+
+
+def cargar_descriptores(rutas: Rutas, checksum_esperado: str, claves_esperadas):
+    """Carga los descriptores y FALLA si no son de ESTAS moléculas, en este orden.
+
+    Tres comprobaciones, no una: el checksum declarado, el número de filas y la
+    columna de InChIKey contra la lista actual. La tercera parece redundante con
+    la primera, y no lo es: el checksum vive en un archivo aparte y podría
+    quedarse viejo si alguien reescribiera el parquet a mano.
+    """
+    if not rutas.descriptores.is_file():
+        raise FileNotFoundError(
+            f"falta {rutas.descriptores}. Lo escribe `src/01b_descriptores.py` "
+            "a partir de moleculas.parquet (o `src/sintetico.py` en el sandbox)."
+        )
+    if not rutas.descriptores_manifest.is_file():
+        raise FileNotFoundError(
+            f"falta {rutas.descriptores_manifest}, el checksum de "
+            f"{rutas.descriptores.name}.\n"
+            "Un parquet de descriptores sin checksum no se carga: sin él no hay "
+            "forma de saber sobre qué lista de moléculas se calculó. Vuelve a "
+            "correr `src/01b_descriptores.py`, que escribe los dos archivos."
+        )
+    import pandas as pd
+
+    entrada = json.loads(rutas.descriptores_manifest.read_text(encoding="utf-8"))
+    declarado = entrada.get("checksum_moleculas")
+    if declarado != checksum_esperado:
+        raise ErrorDeChecksum(
+            "los descriptores se calcularon sobre otra lista de moléculas.\n"
+            f"  descriptores.manifest.json dice: {declarado}\n"
+            f"  lista actual                   : {checksum_esperado}\n"
+            f"  fórmula declarada              : {entrada.get('checksum_formula')}\n"
+            f"  esperada                       : {FORMULA_CHECKSUM}"
+        )
+    tabla = pd.read_parquet(rutas.descriptores)
+    claves_esperadas = list(claves_esperadas)
+    if entrada.get("n_moleculas") != len(claves_esperadas):
+        raise ErrorDeChecksum(
+            f"el manifest de descriptores dice {entrada.get('n_moleculas')} "
+            f"moléculas y hay {len(claves_esperadas)}"
+        )
+    if len(tabla) != len(claves_esperadas):
+        raise ErrorDeChecksum(
+            f"{rutas.descriptores.name} tiene {len(tabla)} filas y hay "
+            f"{len(claves_esperadas)} moléculas"
+        )
+    # El orden canónico se comprueba contra la lista real, no sólo contra el
+    # checksum: si las filas estuvieran permutadas, el probing aprendería a
+    # predecir el descriptor de otra molécula y daría R² bajo sin fallar nunca.
+    if list(tabla["inchikey"]) != claves_esperadas:
+        raise ErrorDeChecksum(
+            f"{rutas.descriptores.name} no está en el orden canónico por "
+            "InChIKey de moleculas.parquet"
+        )
+    nombres = [c for c in tabla.columns if c != "inchikey"]
+    return nombres, {c: tabla[c].to_numpy() for c in nombres}
 
 
 # --------------------------------------------------------------------- splits

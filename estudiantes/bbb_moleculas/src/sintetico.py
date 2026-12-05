@@ -190,9 +190,10 @@ def generar(semilla: int = 20261204) -> comun.Rutas:
             D[:, j] = 2.0 * latente + rng.normal(scale=0.8, size=n)
         else:
             D[:, j] = rng.normal(size=n)
-    pd.DataFrame(D, columns=NOMBRES_DESCRIPTORES).assign(inchikey=claves).to_parquet(
-        rutas.raiz / "descriptores.parquet", index=False
-    )
+    # Por `comun.escribir_descriptores` y no a mano, para que el sandbox escriba
+    # el checksum al lado igual que la corrida real y 06_probe.py no tenga dos
+    # caminos de carga distintos.
+    comun.escribir_descriptores(rutas, claves, NOMBRES_DESCRIPTORES, D)
 
     return rutas
 
