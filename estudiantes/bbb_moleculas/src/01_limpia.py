@@ -92,10 +92,9 @@ def main(argv=None) -> int:
             continue
         n_con_etiqueta += 1
 
-        resultado = limpieza.estandarizar_mas_tautomero(smiles)
+        resultado = limpieza.estandarizar_mas_tautomero(smiles, informe)
         if resultado is None:
-            informe.descarte("RDKit no pudo estandarizar")
-            continue
+            continue  # el motivo concreto ya lo anoto `estandarizar_mas_tautomero`
         _mol, smiles_canonico, clave = resultado
         n_estandarizadas += 1
 

@@ -26,6 +26,23 @@
 - Ningún archivo supera 5 MB; la carpeta completa, 50 MB. datos/ y modelos/ están
   en .gitignore y no se suben.
 
+## Recursos de la máquina
+Estas reglas vivían en un `CLAUDE.md` suelto de la carpeta del Escritorio, fuera
+del repo. Se traen aquí para que sigan aplicándose ahora que se trabaja desde el
+clon. Son restricciones de la máquina de santilopq (8 núcleos lógicos).
+
+- Deja 2 núcleos libres: n_jobs=-2 en scikit-learn, nunca -1.
+- Mordred: calc.pandas(mols, nproc=<núcleos-2>), nunca el default.
+- Fija OMP_NUM_THREADS=1 y OPENBLAS_NUM_THREADS=1 cuando uses joblib con
+  varios procesos, para no multiplicar hilos de BLAS por procesos.
+- Procesa Mordred en bloques de 500 moléculas, escribiendo a disco cada
+  bloque, para que una interrupción no obligue a recalcular todo.
+- Nada de recalcular lo que ya está en embeddings/: si el .npy existe y su
+  checksum cuadra, se carga.
+
+Dónde está implementada cada una, y una trampa de semántica en la segunda, en
+«Auditoría de las reglas de recursos», más abajo.
+
 ## Estilo
 - numpy, scikit-learn, pandas. Ningún framework de deep learning fuera de
   03_embed.py.

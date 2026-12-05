@@ -43,7 +43,7 @@ URL = (
 TAMANO_ESPERADO = 2_635_683
 BLOB_SHA1_ESPERADO = "ae21ca402d571dd5373d21061acef789533bb54f"
 # Se rellena tras la primera descarga, con el valor que este script imprime.
-SHA256_ESPERADO = ""
+SHA256_ESPERADO = "47a160aea1551423ead2aab70b301fb1646aea03cf151fd614eb37c78fa55b82"
 
 BLOQUE = 1 << 16  # 64 KiB
 

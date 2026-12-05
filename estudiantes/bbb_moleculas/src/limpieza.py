@@ -76,7 +76,7 @@ def leer_etiqueta(valor) -> int | None:
     return MAPA_ETIQUETA.get(clave)
 
 
-def estandarizar_mas_tautomero(smiles: str):
+def estandarizar_mas_tautomero(smiles: str, informe=None):
     """Fragmento mayor, neutralizar y canonicalizar tautómero.
 
     Devuelve `(mol, smiles_canonico, inchikey)` o `None` si RDKit no puede.
@@ -84,21 +84,43 @@ def estandarizar_mas_tautomero(smiles: str):
     sobre la molécula ya neutra, porque la protonación cambia qué tautómeros son
     posibles.
     """
+    def fallo(motivo):
+        if informe is not None:
+            informe.descarte(motivo)
+        return None
+
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
-        return None
+        return fallo("SMILES de origen no parseable")
     try:
         mol = rdMolStandardize.LargestFragmentChooser().choose(mol)
         mol = rdMolStandardize.Uncharger().uncharge(mol)
         mol = rdMolStandardize.TautomerEnumerator().Canonicalize(mol)
     except Exception:  # RDKit levanta de todo con moléculas raras
-        return None
+        return fallo("la estandarizacion de RDKit lanzo excepcion")
     if mol is None or mol.GetNumAtoms() == 0:
-        return None
+        return fallo("la estandarizacion dejo la molecula vacia")
     clave = inchi.MolToInchiKey(mol)
     if not clave:
-        return None
-    return mol, Chem.MolToSmiles(mol), clave
+        return fallo("RDKit no pudo calcular la InChIKey")
+
+    canonico = Chem.MolToSmiles(mol)
+
+    # VIAJE DE IDA Y VUELTA. No es paranoia: la estandarización puede producir
+    # una molécula cuyo SMILES de salida RDKit ya no sabe leer. Pasó con
+    # `CCCCCN(C)CCC(O)([PH+](=O)=O)P(=O)(O)O`, donde el fósforo queda con
+    # valencia 6 y `MolFromSmiles` lo rechaza.
+    #
+    # Si se escribiera igualmente en `moleculas.parquet`, el error no saldría
+    # aquí sino mucho más tarde, dentro de 02_splits o de 03_embed, a mitad de
+    # un cálculo largo y sin decir de qué molécula del dataset viene. Peor: con
+    # los splits ya congelados, arreglarlo obligaría a tirarlos.
+    #
+    # La regla es que este archivo sólo emite SMILES que RDKit puede releer.
+    if Chem.MolFromSmiles(canonico) is None:
+        return fallo("el SMILES canonico resultante no es releible")
+
+    return mol, canonico, clave
 
 
 def estrato_incertidumbre(logbb, umbral: float = -1.0) -> str:
