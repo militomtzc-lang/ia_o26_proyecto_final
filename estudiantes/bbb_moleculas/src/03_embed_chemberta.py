@@ -24,15 +24,28 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import numpy as np
+
+from src.comun import FORMULA_CHECKSUM, checksum_moleculas
 
 MODEL_ID = "DeepChem/ChemBERTa-77M-MTR"
 MAX_LEN = 512
-CHECKSUM_FORMULA = "sha256('\\n'.join(inchikeys_in_order))"
 
-
-def checksum_lista(inchikeys):
-    return hashlib.sha256("\n".join(inchikeys).encode("utf-8")).hexdigest()
+# El checksum de la lista de moléculas se IMPORTA de `src/comun.py`, que es la
+# única definición de la fórmula en todo el repo.
+#
+# LA FÓRMULA NO CAMBIA: `comun.checksum_moleculas` es exactamente el
+# `sha256("\n".join(inchikeys))` que este archivo calculaba por su cuenta. Lo que
+# cambia es de dónde sale. `comun` tenía otra variante (un `\n` también después
+# de la última clave) y sobre la misma lista daban hashes distintos, así que
+# `comun.cargar_matriz` rechazaba por checksum una matriz perfectamente correcta.
+# Se adoptó ÉSTA, la de aquí, y se tiró la otra.
+#
+# Consecuencia práctica para quien lea esto: el `molecule_list_checksum` que
+# escribe este script sigue valiendo lo mismo que antes del cambio.
+CHECKSUM_FORMULA = FORMULA_CHECKSUM
 
 
 def leer_tabla(ruta, col_key, col_smiles):
@@ -119,7 +132,11 @@ def main():
     if dif > 1e-3:
         sys.exit("ERROR: el padding cambia los embeddings; revisar máscara/pooling.")
 
-    nombre = "chemberta_random" if a.random_init else "chemberta"
+    # Patrón de nombres del control aleatorio: `<modelo>_aleatorio`. Antes era
+    # `chemberta_random`; se cambió porque el CLAUDE.md pide nombres en español y
+    # porque al añadir MoLFormer y SELFormer habrá tres controles aleatorios y
+    # hay que poder distinguir de qué modelo es cada uno.
+    nombre = "chemberta_aleatorio" if a.random_init else "chemberta"
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     npy = out / f"{nombre}.npy"
@@ -131,7 +148,7 @@ def main():
         "seed": a.seed if a.random_init else None,
         "pooling": "mean over attention-masked tokens (incl. <s>, </s>)",
         "layer": "last_hidden_state", "max_length": MAX_LEN, "n_truncated": truncadas,
-        "molecule_list_checksum": checksum_lista(keys), "checksum_formula": CHECKSUM_FORMULA,
+        "molecule_list_checksum": checksum_moleculas(keys), "checksum_formula": CHECKSUM_FORMULA,
         "n_molecules": len(keys), "limit_used": a.limit or None,
         "matrix_sha256": hashlib.sha256(npy.read_bytes()).hexdigest(),
         "padding_invariance_maxdiff": dif, "device": disp,
