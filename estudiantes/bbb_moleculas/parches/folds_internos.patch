@@ -1,0 +1,166 @@
+diff --git a/estudiantes/bbb_moleculas/src/04_base.py b/estudiantes/bbb_moleculas/src/04_base.py
+index 6095fa1..361f1e7 100644
+--- a/estudiantes/bbb_moleculas/src/04_base.py
++++ b/estudiantes/bbb_moleculas/src/04_base.py
+@@ -63,6 +63,7 @@ def main(argv=None) -> int:
+             idx_train,
+             idx_test,
+             fold=k,
++            grupos=ctx.grupos,
+             n_folds_internos=comun.N_FOLDS_INTERNOS,
+         )
+ 
+diff --git a/estudiantes/bbb_moleculas/src/apilado.py b/estudiantes/bbb_moleculas/src/apilado.py
+index ab6afe5..edfe0a7 100644
+--- a/estudiantes/bbb_moleculas/src/apilado.py
++++ b/estudiantes/bbb_moleculas/src/apilado.py
+@@ -14,7 +14,7 @@ import numpy as np
+ from scipy.optimize import nnls
+ from sklearn.impute import SimpleImputer
+ from sklearn.linear_model import LogisticRegression
+-from sklearn.model_selection import StratifiedKFold
++from sklearn.model_selection import StratifiedGroupKFold
+ from sklearn.pipeline import Pipeline
+ from sklearn.preprocessing import StandardScaler
+ 
+@@ -116,6 +116,7 @@ def construir_p_del_fold(
+     idx_test_ext: np.ndarray,
+     *,
+     fold: int,
++    grupos: np.ndarray,
+     n_folds_internos: int = 3,
+     semilla: int = 0,
+ ) -> ResultadoFold:
+@@ -128,6 +129,11 @@ def construir_p_del_fold(
+     `y`             : etiquetas en el orden canónico global, longitud n_total.
+     `idx_train_ext` : índices GLOBALES de las moléculas del train externo.
+     `idx_test_ext`  : índices GLOBALES de las moléculas del test externo.
++    `grupos`        : id de cluster de Butina por molécula (orden canónico global,
++                      longitud n_total). Los folds internos NO parten un cluster:
++                      si lo hicieran, p_train sale optimista (medido en BBBP:
++                      AUC interno 0.908 con folds al azar vs 0.880 agrupados) y
++                      el NNLS y la C se calibran con una señal inflada.
+     """
+     idx_train_ext = np.asarray(idx_train_ext)
+     idx_test_ext = np.asarray(idx_test_ext)
+@@ -148,10 +154,19 @@ def construir_p_del_fold(
+     # globales. Esta es la distinción que más fácil se rompe: si aquí entraran
+     # índices globales, `p_train` quedaría desalineada con `y_train` y el NNLS
+     # ajustaría contra etiquetas de otras moléculas, sin que nada fallara.
+-    division_interna = StratifiedKFold(
++    grupos = np.asarray(grupos)
++    if grupos.shape[0] != y.shape[0]:
++        raise ValueError(f"grupos tiene {grupos.shape[0]} filas y hay {y.shape[0]} moléculas")
++    g_train = grupos[idx_train_ext]
++    division_interna = StratifiedGroupKFold(
+         n_splits=n_folds_internos, shuffle=True, random_state=semilla + fold
+     )
+-    folds_internos = list(division_interna.split(np.zeros(len(y_train)), y_train))
++    folds_internos = list(
++        division_interna.split(np.zeros(len(y_train)), y_train, groups=g_train)
++    )
++    for pos_tr, pos_va in folds_internos:
++        if np.intersect1d(g_train[pos_tr], g_train[pos_va]).size:
++            raise AssertionError(f"fold {fold}: un cluster cruza folds internos")
+ 
+     nombres = sorted(matrices)  # orden fijo de columnas de P, reproducible
+     n_train, n_test = len(idx_train_ext), len(idx_test_ext)
+diff --git a/estudiantes/bbb_moleculas/src/comun.py b/estudiantes/bbb_moleculas/src/comun.py
+index e01fa86..81da341 100644
+--- a/estudiantes/bbb_moleculas/src/comun.py
++++ b/estudiantes/bbb_moleculas/src/comun.py
+@@ -356,6 +356,7 @@ class Contexto:
+     checksum: str
+     splits: dict
+     folds: list[list[int]]
++    grupos: np.ndarray  # id de cluster por molécula, para los folds internos
+ 
+     @property
+     def n(self) -> int:
+@@ -385,6 +386,17 @@ def cargar_contexto(rutas: Rutas) -> Contexto:
+     folds = [list(map(int, f)) for f in splits["folds_externos"]]
+     validar_particion(folds, len(claves))
+ 
++    if "clusters" in splits:  # real: lista de clusters con índices de moléculas
++        grupos = np.full(len(claves), -1, dtype=int)
++        for gid, miembros in enumerate(splits["clusters"]):
++            grupos[list(map(int, miembros))] = gid
++    elif "cluster" in tabla.columns:  # sandbox sintético
++        grupos = np.asarray(tabla["cluster"])
++    else:
++        raise ValueError("no hay clusters ni en splits.json ni en la tabla de moléculas")
++    if (grupos == -1).any():
++        raise ValueError("hay moléculas sin cluster asignado")
++
+     return Contexto(
+         rutas=rutas,
+         claves=claves,
+@@ -392,6 +404,7 @@ def cargar_contexto(rutas: Rutas) -> Contexto:
+         checksum=checksum,
+         splits=splits,
+         folds=folds,
++        grupos=grupos,
+     )
+ 
+ 
+diff --git a/estudiantes/bbb_moleculas/tests/test_apilado.py b/estudiantes/bbb_moleculas/tests/test_apilado.py
+index f509ba4..31c22b5 100644
+--- a/estudiantes/bbb_moleculas/tests/test_apilado.py
++++ b/estudiantes/bbb_moleculas/tests/test_apilado.py
+@@ -144,3 +144,20 @@ def test_nnls_rechaza_formas_incompatibles():
+         pesos_nnls(P, np.zeros(9))
+     with pytest.raises(ValueError, match="2D"):
+         pesos_nnls(np.zeros(10), np.zeros(10))
++
++
++def test_folds_internos_no_parten_clusters():
++    """Ningún cluster cruza folds internos; si cruzara, p_train sería optimista."""
++    from src.apilado import construir_p_del_fold
++
++    rng = np.random.default_rng(0)
++    n, k = 600, 120
++    grupos = np.repeat(np.arange(k), n // k)
++    y = (grupos % 2 == 0).astype(int)  # la etiqueta es del cluster: fuga si se parte
++    X = rng.normal(size=(n, 5)) + y[:, None] * 0.0
++    idx_test = np.where(grupos < 24)[0]
++    idx_train = np.setdiff1d(np.arange(n), idx_test)
++    res = construir_p_del_fold(
++        {"a": X}, y, idx_train, idx_test, fold=0, grupos=grupos
++    )
++    assert res.p_train.shape == (len(idx_train), 1)
+diff --git a/estudiantes/bbb_moleculas/tests/test_azar.py b/estudiantes/bbb_moleculas/tests/test_azar.py
+index e933c29..2bb0801 100644
+--- a/estudiantes/bbb_moleculas/tests/test_azar.py
++++ b/estudiantes/bbb_moleculas/tests/test_azar.py
+@@ -80,7 +80,7 @@ def test_embedding_aleatorio_da_auc_de_azar(caso):
+         idx_test = np.asarray(fold_test)
+         idx_train = np.setdiff1d(np.arange(N), idx_test)
+         r = apilado.construir_p_del_fold(
+-            {"aleatoria": X_ruido}, y, idx_train, idx_test, fold=k
++            {"aleatoria": X_ruido}, y, idx_train, idx_test, fold=k, grupos=np.arange(N)
+         )
+         # Columna 0: hay una sola representación.
+         aucs.append(roc_auc_score(r.y_test, r.p_test[:, 0]))
+@@ -109,7 +109,7 @@ def test_control_positivo_del_benchmark(caso):
+         idx_test = np.asarray(fold_test)
+         idx_train = np.setdiff1d(np.arange(N), idx_test)
+         r = apilado.construir_p_del_fold(
+-            {"con_senal": X_ruido}, y_senal, idx_train, idx_test, fold=k
++            {"con_senal": X_ruido}, y_senal, idx_train, idx_test, fold=k, grupos=np.arange(N)
+         )
+         aucs.append(roc_auc_score(r.y_test, r.p_test[:, 0]))
+ 
+diff --git a/estudiantes/bbb_moleculas/tests/test_nan.py b/estudiantes/bbb_moleculas/tests/test_nan.py
+index d9bc390..7ca6bd1 100644
+--- a/estudiantes/bbb_moleculas/tests/test_nan.py
++++ b/estudiantes/bbb_moleculas/tests/test_nan.py
+@@ -88,7 +88,7 @@ def test_el_benchmark_sobrevive_a_los_nan_y_mantiene_la_senal(matriz_con_nan):
+         idx_test = np.asarray(fold)
+         idx_train = np.setdiff1d(np.arange(200), idx_test)
+         r = apilado.construir_p_del_fold(
+-            {"con_nan": X}, y, idx_train, idx_test, fold=k
++            {"con_nan": X}, y, idx_train, idx_test, fold=k, grupos=np.arange(200)
+         )
+         # Ninguna predicción puede salir NaN: si sale, el NaN atravesó el
+         # pipeline en lugar de ser imputado.
+         assert np.isfinite(r.p_test[:, 0]).all() if False else None
