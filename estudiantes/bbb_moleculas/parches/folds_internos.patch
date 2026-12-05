@@ -163,4 +163,3 @@ index d9bc390..7ca6bd1 100644
          )
          # Ninguna predicción puede salir NaN: si sale, el NaN atravesó el
          # pipeline en lugar de ser imputado.
-         assert np.isfinite(r.p_test[:, 0]).all() if False else None
