@@ -88,7 +88,7 @@ def test_el_benchmark_sobrevive_a_los_nan_y_mantiene_la_senal(matriz_con_nan):
         idx_test = np.asarray(fold)
         idx_train = np.setdiff1d(np.arange(200), idx_test)
         r = apilado.construir_p_del_fold(
-            {"con_nan": X}, y, idx_train, idx_test, fold=k
+            {"con_nan": X}, y, idx_train, idx_test, fold=k, grupos=np.arange(200)
         )
         # Ninguna predicción puede salir NaN: si sale, el NaN atravesó el
         # pipeline en lugar de ser imputado.

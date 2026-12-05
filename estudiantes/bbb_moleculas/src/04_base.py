@@ -63,6 +63,7 @@ def main(argv=None) -> int:
             idx_train,
             idx_test,
             fold=k,
+            grupos=ctx.grupos,
             n_folds_internos=comun.N_FOLDS_INTERNOS,
         )
 

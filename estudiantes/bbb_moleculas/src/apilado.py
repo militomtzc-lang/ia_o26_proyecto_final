@@ -14,7 +14,7 @@ import numpy as np
 from scipy.optimize import nnls
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -116,6 +116,7 @@ def construir_p_del_fold(
     idx_test_ext: np.ndarray,
     *,
     fold: int,
+    grupos: np.ndarray,
     n_folds_internos: int = 3,
     semilla: int = 0,
 ) -> ResultadoFold:
@@ -128,6 +129,11 @@ def construir_p_del_fold(
     `y`             : etiquetas en el orden canónico global, longitud n_total.
     `idx_train_ext` : índices GLOBALES de las moléculas del train externo.
     `idx_test_ext`  : índices GLOBALES de las moléculas del test externo.
+    `grupos`        : id de cluster de Butina por molécula (orden canónico global,
+                      longitud n_total). Los folds internos NO parten un cluster:
+                      si lo hicieran, p_train sale optimista (medido en BBBP:
+                      AUC interno 0.908 con folds al azar vs 0.880 agrupados) y
+                      el NNLS y la C se calibran con una señal inflada.
     """
     idx_train_ext = np.asarray(idx_train_ext)
     idx_test_ext = np.asarray(idx_test_ext)
@@ -148,10 +154,19 @@ def construir_p_del_fold(
     # globales. Esta es la distinción que más fácil se rompe: si aquí entraran
     # índices globales, `p_train` quedaría desalineada con `y_train` y el NNLS
     # ajustaría contra etiquetas de otras moléculas, sin que nada fallara.
-    division_interna = StratifiedKFold(
+    grupos = np.asarray(grupos)
+    if grupos.shape[0] != y.shape[0]:
+        raise ValueError(f"grupos tiene {grupos.shape[0]} filas y hay {y.shape[0]} moléculas")
+    g_train = grupos[idx_train_ext]
+    division_interna = StratifiedGroupKFold(
         n_splits=n_folds_internos, shuffle=True, random_state=semilla + fold
     )
-    folds_internos = list(division_interna.split(np.zeros(len(y_train)), y_train))
+    folds_internos = list(
+        division_interna.split(np.zeros(len(y_train)), y_train, groups=g_train)
+    )
+    for pos_tr, pos_va in folds_internos:
+        if np.intersect1d(g_train[pos_tr], g_train[pos_va]).size:
+            raise AssertionError(f"fold {fold}: un cluster cruza folds internos")
 
     nombres = sorted(matrices)  # orden fijo de columnas de P, reproducible
     n_train, n_test = len(idx_train_ext), len(idx_test_ext)

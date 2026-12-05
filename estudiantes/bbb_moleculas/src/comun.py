@@ -356,6 +356,7 @@ class Contexto:
     checksum: str
     splits: dict
     folds: list[list[int]]
+    grupos: np.ndarray  # id de cluster por molécula, para los folds internos
 
     @property
     def n(self) -> int:
@@ -385,6 +386,17 @@ def cargar_contexto(rutas: Rutas) -> Contexto:
     folds = [list(map(int, f)) for f in splits["folds_externos"]]
     validar_particion(folds, len(claves))
 
+    if "clusters" in splits:  # real: lista de clusters con índices de moléculas
+        grupos = np.full(len(claves), -1, dtype=int)
+        for gid, miembros in enumerate(splits["clusters"]):
+            grupos[list(map(int, miembros))] = gid
+    elif "cluster" in tabla.columns:  # sandbox sintético
+        grupos = np.asarray(tabla["cluster"])
+    else:
+        raise ValueError("no hay clusters ni en splits.json ni en la tabla de moléculas")
+    if (grupos == -1).any():
+        raise ValueError("hay moléculas sin cluster asignado")
+
     return Contexto(
         rutas=rutas,
         claves=claves,
@@ -392,6 +404,7 @@ def cargar_contexto(rutas: Rutas) -> Contexto:
         checksum=checksum,
         splits=splits,
         folds=folds,
+        grupos=grupos,
     )
 
 

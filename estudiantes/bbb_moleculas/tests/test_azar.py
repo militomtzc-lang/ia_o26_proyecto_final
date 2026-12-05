@@ -80,7 +80,7 @@ def test_embedding_aleatorio_da_auc_de_azar(caso):
         idx_test = np.asarray(fold_test)
         idx_train = np.setdiff1d(np.arange(N), idx_test)
         r = apilado.construir_p_del_fold(
-            {"aleatoria": X_ruido}, y, idx_train, idx_test, fold=k
+            {"aleatoria": X_ruido}, y, idx_train, idx_test, fold=k, grupos=np.arange(N)
         )
         # Columna 0: hay una sola representación.
         aucs.append(roc_auc_score(r.y_test, r.p_test[:, 0]))
@@ -109,7 +109,7 @@ def test_control_positivo_del_benchmark(caso):
         idx_test = np.asarray(fold_test)
         idx_train = np.setdiff1d(np.arange(N), idx_test)
         r = apilado.construir_p_del_fold(
-            {"con_senal": X_ruido}, y_senal, idx_train, idx_test, fold=k
+            {"con_senal": X_ruido}, y_senal, idx_train, idx_test, fold=k, grupos=np.arange(N)
         )
         aucs.append(roc_auc_score(r.y_test, r.p_test[:, 0]))
 

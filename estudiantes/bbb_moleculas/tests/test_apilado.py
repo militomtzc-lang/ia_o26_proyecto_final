@@ -144,3 +144,20 @@ def test_nnls_rechaza_formas_incompatibles():
         pesos_nnls(P, np.zeros(9))
     with pytest.raises(ValueError, match="2D"):
         pesos_nnls(np.zeros(10), np.zeros(10))
+
+
+def test_folds_internos_no_parten_clusters():
+    """Ningún cluster cruza folds internos; si cruzara, p_train sería optimista."""
+    from src.apilado import construir_p_del_fold
+
+    rng = np.random.default_rng(0)
+    n, k = 600, 120
+    grupos = np.repeat(np.arange(k), n // k)
+    y = (grupos % 2 == 0).astype(int)  # la etiqueta es del cluster: fuga si se parte
+    X = rng.normal(size=(n, 5)) + y[:, None] * 0.0
+    idx_test = np.where(grupos < 24)[0]
+    idx_train = np.setdiff1d(np.arange(n), idx_test)
+    res = construir_p_del_fold(
+        {"a": X}, y, idx_train, idx_test, fold=0, grupos=grupos
+    )
+    assert res.p_train.shape == (len(idx_train), 1)
