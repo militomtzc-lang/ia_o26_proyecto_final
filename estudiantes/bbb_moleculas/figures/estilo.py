@@ -38,6 +38,15 @@ CMAP_DIVERGENTE = LinearSegmentedColormap.from_list(
     "r2_divergente", [DIV_NEGATIVO, DIV_MEDIO, DIV_POSITIVO], N=256
 )
 
+# Secuencial, para cuando la magnitud NO cruza el cero y una divergente
+# desperdiciaría media barra. Va del blanco de la superficie al mismo extremo
+# positivo que la divergente, así que las dos figuras se leen como una familia
+# y un valor alto es el mismo color en ambas. Claro a oscuro monotónico, que es
+# lo que una secuencial tiene que ser para que el orden se lea sin la leyenda.
+CMAP_SECUENCIAL = LinearSegmentedColormap.from_list(
+    "r2_secuencial", [DIV_MEDIO, DIV_POSITIVO], N=256
+)
+
 
 def aplicar_estilo() -> None:
     """rcParams: marcas finas, rejilla recesiva, texto en tinta, no en color."""

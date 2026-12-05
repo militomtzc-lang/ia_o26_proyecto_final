@@ -22,8 +22,14 @@ import pandas as pd
 from figures import estilo
 from src import comun
 
+# La accuracy balanceada que se reporta es la del umbral elegido DENTRO del
+# train externo (decisión confirmada el 2026-12-05), no la de 0.5 fijo, que es
+# sólo la columna de control. Importa cuál se pinta: con 0.5 fijo, `ecfp4` sale
+# 0.714 y con el umbral elegido 0.801, porque su C óptima es muy pequeña y eso
+# comprime las probabilidades hacia la clase mayoritaria sin cambiar el orden.
+# Pintar el control haría ver a ECFP4 mucho peor de lo que es.
 METRICAS = [("roc_auc", "ROC-AUC", estilo.SERIE_1),
-            ("bal_acc_05", "Accuracy balanceada", estilo.SERIE_2)]
+            ("bal_acc_interno", "Accuracy balanceada (umbral interno)", estilo.SERIE_2)]
 
 
 def main(argv=None) -> int:

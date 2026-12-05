@@ -52,12 +52,30 @@ def main(argv=None) -> int:
     limite = float(np.nanmax(np.abs(M)))
     limite = max(limite, 1e-6)
 
+    # La escala divergente existe porque el R² CRUZA el cero: el cero cae en gris
+    # neutro y una escala secuencial haría que "cero" y "muy negativo" se leyeran
+    # como grados de lo mismo. Ese razonamiento sólo aplica si hay negativos.
+    #
+    # Sobre B3DB real no los hay (el mínimo es +0.547), y forzar ±límite dejaba
+    # toda la tabla en el mismo azul: los valores vivían en [0.60, 1.00], o sea
+    # en el 20 % superior de la barra, y el contraste que importa --que el
+    # control aleatorio falla en HBD y RotB-- quedaba invisible. Así que la
+    # escala se decide por los datos, no por adelantado.
+    hay_negativos = bool(np.nanmin(M) < 0)
+    if hay_negativos:
+        cmap, vmin, vmax = estilo.CMAP_DIVERGENTE, -limite, limite
+        nota_escala = "escala divergente, cero en gris"
+    else:
+        cmap = estilo.CMAP_SECUENCIAL
+        vmin, vmax = float(np.nanmin(M)), float(np.nanmax(M))
+        nota_escala = f"escala secuencial [{vmin:.2f}, {vmax:.2f}], ningún R² es negativo"
+
     estilo.aplicar_estilo()
     alto = 1.6 + 0.42 * len(filas)
     fig, ax = plt.subplots(figsize=(1.9 + 0.44 * M.shape[1], alto))
 
     im = ax.imshow(
-        M, cmap=estilo.CMAP_DIVERGENTE, vmin=-limite, vmax=limite, aspect="auto"
+        M, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto"
     )
     ax.grid(False)  # una rejilla sobre celdas sólo ensucia
 
@@ -79,7 +97,13 @@ def main(argv=None) -> int:
     for i in range(M.shape[0]):
         for j in range(M.shape[1]):
             v = M[i, j]
-            fuerte = abs(v) > 0.55 * limite
+            # El texto va blanco sobre celda oscura. Con la secuencial, lo
+            # oscuro es el extremo ALTO; con la divergente, cualquiera de los
+            # dos extremos.
+            fuerte = (
+                abs(v) > 0.55 * limite if hay_negativos
+                else v > vmin + 0.55 * (vmax - vmin)
+            )
             ax.text(
                 j, i, f"{v:.2f}",
                 ha="center", va="center", fontsize=6.6,
@@ -100,7 +124,7 @@ def main(argv=None) -> int:
 
     ax.set_title(
         "Probing lineal: qué descriptor clásico recupera cada representación\n"
-        f"escala divergente, cero en gris · {FILA_CONTROL} es el control · raíz: {a.raiz}",
+        f"{nota_escala} · {FILA_CONTROL} es el control · raíz: {a.raiz}",
         fontsize=10, loc="left", pad=12,
     )
     estilo.nota_tabla(ax, str((rutas.resultados / 'probing_por_fold.csv').relative_to(comun.CARPETA)))

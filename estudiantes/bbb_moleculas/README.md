@@ -1,4 +1,4 @@
-# Predicción de paso de la barrera hematoencefálica (BBBP)
+# Permeabilidad de la barrera hematoencefálica: comparación de representaciones moleculares (B3DB)
 
 Dada una molécula en formato SMILES, predecir si puede atravesar la barrera hematoencefálica.
 Proyecto final de IA (ITAM, otoño 2026). Equipo: `militomtzc-lang` y `santilopq`.
@@ -55,7 +55,7 @@ python scripts/descargar_datos.py
 2. `src/evaluar.py`: compara tres separaciones 80/10/10: al azar, scaffold aleatorizado (con semilla) y scaffold
    determinista estilo MoleculeNet. Modelos: mayoritaria, TPSA+MW, regresión logística y random forest sobre huellas
    y descriptores. Métricas: ROC-AUC, PR-AUC, MCC y accuracy balanceada (umbral elegido en validación).
-3. Pendiente: app web que dibuja la molécula y muestra la predicción con su incertidumbre; red sobre grafos opcional.
+3. Pendiente: app web que dibuja la molécula y muestra la predicción con su incertidumbre.
 
 Para reproducir la tabla (necesita `pip install -r requirements.txt` y haber descargado los datos):
 
@@ -79,10 +79,92 @@ es lo que explica el benchmark en lugar de sólo reportarlo.
 
 Las cuatro decisiones de abajo están **congeladas**: no se cambian para que salgan mejores números.
 
+### Alcance real
+
+Tres familias de representaciones, cinco matrices:
+
+| familia | matrices | columnas |
+|---|---|---|
+| huella estructural | `ecfp4` | 2048 (contada) |
+| descriptores | `mordred_sin_nan`, `mordred_imputado` | 898 y 1613 |
+| modelo fundacional | `chemberta`, `chemberta_aleatorio` | 384 cada una |
+
+`chemberta_aleatorio` es el mismo ChemBERTa-77M-MTR con los pesos **sin entrenar**, no una sexta representación:
+es el baseline contra el que se mide qué aporta el preentrenamiento. Y `mayoritaria` (clase mayoritaria) aparece en
+todas las tablas como piso.
+
+Eso es todo lo que hay. **No** se comparan MoLFormer, SELFormer ni CheMeleon, y no se promete hacerlo: con un solo
+modelo fundacional, la conclusión se enuncia sobre ChemBERTa-77M-MTR y no sobre «los modelos fundacionales
+moleculares» en general.
+
+### Representaciones: dos detalles que afectan la lectura
+
+- **El filtro de columnas de `mordred_sin_nan` se calculó sobre TODAS las moléculas**, no sobre el train de cada
+  fold: `representaciones.py` hace `tabla.loc[:, ~tabla.isna().any(axis=0)]` sobre la tabla completa, y de 1613
+  columnas quedan 898. Es una decisión de protocolo deliberada (así el conjunto de columnas no depende de los
+  splits y las dos variantes de Mordred son comparables entre sí), y **no mira las etiquetas**, así que no es fuga
+  de etiqueta. Pero sí usa los valores de las moléculas de test para decidir qué columnas existen, y eso hay que
+  declararlo en lugar de que se descubra leyendo el código. La variante sin ese problema es `mordred_imputado`, que
+  conserva las 1613 e imputa dentro del loop interno.
+- `mordred_imputado` se guarda en disco **con sus NaN dentro**; los rellena un `SimpleImputer(strategy="median")`
+  dentro del `Pipeline`, una vez por fold interno. Efecto secundario: el imputador descarta las columnas que están
+  enteras en NaN en el train de ese fold, así que 1613 es un máximo y el número que ve el modelo varía por fold.
+
 ### Dataset
 
-**B3DB**, subconjunto de clasificación, de <https://github.com/theochem/B3DB>. **No** MoleculeNet BBBP: ése queda
-como validación externa, y es el que usan `src/datos.py` y `src/evaluar.py` de la primera fase.
+**B3DB**, subconjunto de clasificación, de <https://github.com/theochem/B3DB>. **No** MoleculeNet BBBP, que es el
+que usan `src/datos.py` y `src/evaluar.py` de la primera fase.
+
+BBBP **no es validación externa de este trabajo**, y decirlo sería un error: los dos conjuntos se solapan en gran
+medida (medido por el equipo: ~89.6 % de BBBP aparece también en B3DB), porque B3DB se construyó agregando fuentes
+y BBBP es una de ellas. Un modelo entrenado en B3DB evaluado en BBBP estaría viendo mayormente moléculas que ya
+conoce, y el número saldría alto sin medir generalización. Mientras no haya un conjunto realmente independiente, la
+única evidencia de generalización de este proyecto son los **folds externos por cluster de Butina**, y así hay que
+leerla.
+
+**TODO (santilopq y militomtzc-lang):** confirmar la cifra de solape contra los CSV de las dos fuentes. El número de
+arriba viene de una medición del equipo y no está reproducido por un script de este repo; `datos/BBBP.csv` no está
+descargado en la máquina donde se escribió esta sección.
+
+#### Etiquetas en conflicto: se descartan (política confirmada)
+
+Una misma molécula aparece a veces en B3DB marcada como BBB+ **y** como BBB−, porque el dataset agrega fuentes que
+no coinciden. Esas InChIKeys **se descartan**, no se resuelven por mayoría. Confirmado el 2026-12-05 y **no se
+cambia**: la tabla, los splits y las cinco matrices ya están construidos con esta política, así que tocarla ahora
+invalidaría el checksum y obligaría a recalcularlo todo.
+
+El razonamiento: para esa molécula no hay respuesta correcta, y quedarse con una de las dos metería ruido que
+después se lee como error del modelo. La alternativa razonable era votación por mayoría de las filas.
+
+El costo exacto, del informe de `src/01_limpia.py`:
+
+| paso | moléculas |
+|---|---|
+| filas del TSV | 7807 |
+| estandarizadas (fragmento mayor, neutralizar, tautómero canónico) | 7804 |
+| InChIKeys distintas | 7286 |
+| **descartadas por etiquetas en conflicto** | **26** |
+| **finales** | **7260** |
+
+O sea que la política cuesta **26 moléculas, el 0.36 %**. Tres SMILES no sobrevivieron a la estandarización y 518
+filas eran duplicados de una InChIKey ya vista.
+
+#### n efectivo: 7260 filas no son 7260 estructuras
+
+La tabla tiene **7260 InChIKeys distintas**, y es el número que usan los splits y las matrices. Pero sólo hay
+**3981 esqueletos distintos** (primer bloque de la InChIKey, que ignora estereoquímica y protonación): 4644 de las
+7260 claves comparten esqueleto con al menos otra. Los estereoisómeros y las formas protonadas de una misma
+molécula cuentan como filas separadas, así que **el tamaño efectivo de muestra está más cerca de 3981 que de 7260**
+y los intervalos calculados sobre 7260 observaciones independientes serían optimistas.
+
+Esto **no** es fuga entre folds, y se comprobó: de los 3981 esqueletos, **3980 caen enteros en un solo fold
+externo**. El único que se parte son dos filas (`GQPLMRYTRLFLPF-…-N` y `-O`, óxido nitroso y su forma protonada),
+con la misma etiqueta. El motivo es que ECFP4 se calcula sin estereoquímica, así que los estereoisómeros tienen
+huella idéntica, distancia de Tanimoto 0 y caen en el mismo cluster de Butina.
+
+Dato relacionado que conviene decir: **109 esqueletos tienen etiquetas distintas entre sus claves**, cubriendo 338
+filas. El filtro de conflictos de etiqueta trabaja sobre la InChIKey **completa**, así que estos pares sobreviven.
+No se tocan —la tabla y los embeddings ya están construidos— pero son un suelo de ruido conocido.
 
 ### Splits
 
@@ -97,6 +179,22 @@ Moléculas ordenadas por **InChIKey**, con checksum de la lista. Toda matriz sig
 propio `manifests/<representacion>.manifest.json` con revisión del modelo, pooling, capa y checksum. Una matriz cuyo
 checksum no cuadre hace fallar el pipeline; no pasa en silencio.
 
+#### `congelados/splits.json`: la excepción deliberada a la regla de `datos/`
+
+La ruta de trabajo del pipeline es `datos/splits.json`, y `datos/` está en `.gitignore` porque la plantilla del
+curso lo exige: `herramientas/revisar.py` tiene `datos` en `CARPETAS_PROHIBIDAS` y marca **error duro**, no aviso,
+para cualquier archivo que se suba desde ahí.
+
+Pero los splits son el único archivo de `datos/` que **tiene** que viajar con el repo: están congelados, todos los
+números reportados cuelgan de ellos, y si cada máquina los recalculara los resultados dejarían de ser comparables
+(`src/02_splits.py` falla a propósito si el archivo ya existe, justo para que nadie los regenere por costumbre).
+Son 219 KB, muy por debajo del tope de 5 MB por archivo.
+
+La solución es la copia versionada en **`congelados/splits.json`**, carpeta no prohibida, y el paso de copia
+documentado en «Cómo correrlo». No se arregla con una negación en `.gitignore` porque la exclusión es de
+directorio y la raíz del repo también lleva `datos/`: git no desciende en un directorio excluido, así que una
+negación local no bastaría, y el `.gitignore` de la raíz está fuera de esta carpeta.
+
 El checksum es `sha256("\n".join(inchikeys))` y se calcula en un solo sitio, `comun.checksum_moleculas`: cualquier
 script que lo necesite lo importa de ahí. Un manifest por matriz, y no uno compartido, para que dos personas puedan
 añadir cada una la suya sin pisarse en el merge.
@@ -105,6 +203,19 @@ añadir cada una la suya sin pisarse en el merge.
 
 **ROC-AUC y accuracy balanceada**, por fold externo y con su dispersión. Nunca una media sola. ECFP4 y el predictor
 de clase mayoritaria aparecen en todas las tablas como referencia.
+
+## Relación con trabajo previo
+
+Dos preprints usan encoders moleculares **inicializados al azar** como control, que es exactamente el papel que
+aquí juega `chemberta_aleatorio`:
+
+- arXiv **2610.18651** — *Does Pretraining Teach Chemical Language Models Chemistry?*
+- arXiv **2607.02140** — *Probing Chemical Language Models*
+
+**TODO (santilopq y militomtzc-lang):** confirmar las citas contra los PDF —título, autores, año y qué afirma cada
+uno— antes de la entrega. Aquí no se escribe ninguna afirmación sobre su contenido ni se dice que coincidan con
+este resultado: eso se redacta cuando los dos los hayamos leído. Lo único que esta sección afirma hoy es que
+existen y que el control aleatorio no es una idea nuestra.
 
 ## Entorno
 

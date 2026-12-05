@@ -82,10 +82,17 @@ def main(argv=None) -> int:
         puntaje = apilado.predecir_apilado(p_test, w)
 
         # El puntaje del NNLS no es una probabilidad: los pesos no suman 1, así
-        # que vive en [0, sum(w)]. Para la accuracy balanceada se usa el umbral
-        # equivalente a 0.5 en esa escala. ROC-AUC no se ve afectado porque sólo
-        # depende del orden. (El umbral definitivo está PENDIENTE; ver CLAUDE.md)
-        umbral = 0.5 * float(w.sum()) if w.sum() > 0 else 0.5
+        # que vive en [0, sum(w)]. ROC-AUC no se ve afectado porque sólo depende
+        # del orden; la accuracy balanceada sí, y por eso van las dos columnas.
+        #
+        # Control: el umbral equivalente a 0.5 en esa escala.
+        umbral_05 = 0.5 * float(w.sum()) if w.sum() > 0 else 0.5
+        # Elegido: sobre el puntaje del stack en el TRAIN externo, que se
+        # construye con los mismos pesos aplicados a p_train (out-of-fold). El
+        # fold de test no participa en la elección.
+        umbral_interno = apilado.umbral_balanceado(
+            y_train, apilado.predecir_apilado(p_train, w)
+        )
 
         for j, nombre in enumerate(nombres):
             filas_pesos.append({"fold": k, "representacion": nombre, "peso": float(w[j])})
@@ -93,7 +100,11 @@ def main(argv=None) -> int:
         filas_metricas.append({
             "fold": k,
             "roc_auc": float(roc_auc_score(y_test, puntaje)),
-            "bal_acc": float(balanced_accuracy_score(y_test, puntaje >= umbral)),
+            "umbral_interno": float(umbral_interno),
+            "bal_acc_interno": float(
+                balanced_accuracy_score(y_test, puntaje >= umbral_interno)
+            ),
+            "bal_acc_05": float(balanced_accuracy_score(y_test, puntaje >= umbral_05)),
             "suma_pesos": float(w.sum()),
             "n_test": int(len(y_test)),
         })
@@ -121,6 +132,14 @@ def main(argv=None) -> int:
         f"{df_met['roc_auc'].std(ddof=1):.3f}"
         f"   [{', '.join(f'{v:.3f}' for v in df_met['roc_auc'])}]"
     )
+    for col, titulo in (
+        ("bal_acc_interno", "Stack bal.acc (umbral interno)"),
+        ("bal_acc_05", "Stack bal.acc (umbral 0.5, control)"),
+    ):
+        print(
+            f"{titulo}: {df_met[col].mean():.3f} +- {df_met[col].std(ddof=1):.3f}"
+            f"   [{', '.join(f'{v:.3f}' for v in df_met[col])}]"
+        )
     print()
     print(f"escrito: {rutas.resultados / 'stack_pesos_por_fold.csv'}")
     print(f"escrito: {rutas.resultados / 'stack_metricas_por_fold.csv'}")

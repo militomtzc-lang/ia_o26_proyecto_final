@@ -8,7 +8,7 @@ entero antes de cambiar un índice.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.optimize import nnls
@@ -19,7 +19,14 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 # Rejilla de C para la regresión logística L2. Se recorre SÓLO en el loop interno.
-REJILLA_C = (0.01, 0.1, 1.0, 10.0)
+#
+# Extendida el 2026-12-05. La rejilla vieja era (0.01, 0.1, 1.0, 10.0) y en la
+# primera corrida sobre B3DB real la C elegida salió 0.01 en 23 de 25 celdas
+# (5 folds × 5 representaciones), o sea pegada al BORDE INFERIOR: con eso no se
+# puede saber si 0.01 era el óptimo o sólo el extremo alcanzable. Los tres
+# valores nuevos por abajo existen para que el óptimo quede en el INTERIOR.
+# Si vuelve a clavarse en el extremo, hay que extenderla otra vez.
+REJILLA_C = (1e-5, 1e-4, 1e-3, 0.01, 0.1, 1.0, 10.0)
 
 
 @dataclass
@@ -32,6 +39,13 @@ class ResultadoFold:
     y_train: np.ndarray
     y_test: np.ndarray
     c_elegida: dict[str, float]
+    # Curva de tuning: por representación, el AUC interno medio de CADA C, no
+    # sólo el argmax. Sin esto no se puede distinguir "0.01 ganó porque es
+    # mejor" de "0.01 ganó por desempate en una curva plana".
+    curva_c: dict[str, list[dict]] = field(default_factory=dict)
+    # Umbral elegido DENTRO del train externo, sobre las predicciones
+    # out-of-fold. No mira el fold de test.
+    umbral: dict[str, float] = field(default_factory=dict)
 
 
 # --------------------------------------------------------------- modelo base
@@ -77,8 +91,50 @@ def _probabilidad(pipe: Pipeline, X: np.ndarray) -> np.ndarray:
     return pipe.predict_proba(X)[:, 1]
 
 
-def elegir_c(X: np.ndarray, y: np.ndarray, folds_internos, semilla: int) -> float:
+def umbral_balanceado(y: np.ndarray, p: np.ndarray) -> float:
+    """Umbral que maximiza la accuracy balanceada sobre (y, p).
+
+    Se llama SÓLO con predicciones del train externo (las out-of-fold del loop
+    interno). Elegirlo mirando el fold externo de test contaminaría la métrica
+    que se reporta, que es justo lo que el protocolo prohíbe.
+
+    Los candidatos salen de `roc_curve`, que devuelve exactamente los umbrales
+    donde la matriz de confusión cambia: recorrer una rejilla fija de umbrales
+    daría lo mismo o peor, y más despacio. La accuracy balanceada es
+    (sensibilidad + especificidad) / 2 = (tpr + (1 - fpr)) / 2.
+
+    Desempate: `argmax` de numpy devuelve el PRIMER máximo, y `roc_curve`
+    entrega los umbrales en orden descendente, así que un empate se lo lleva el
+    umbral más ALTO, es decir el más conservador para declarar permeable. Es una
+    convención, no un resultado; va escrita para que no parezca accidente.
+    """
+    from sklearn.metrics import roc_curve
+
+    fpr, tpr, umbrales = roc_curve(y, p)
+    balanceada = (tpr + (1.0 - fpr)) / 2.0
+    j = int(np.argmax(balanceada))
+    u = float(umbrales[j])
+    # roc_curve mete un umbral infinito al principio (el punto (0,0)). Si ese
+    # ganara, cualquier umbral por encima del máximo daría lo mismo; se devuelve
+    # algo usable en lugar de inf.
+    if not np.isfinite(u):
+        return float(np.nextafter(p.max(), np.inf))
+    return u
+
+
+def elegir_c(X: np.ndarray, y: np.ndarray, folds_internos, semilla: int):
     """Elige C por CV interna sobre el train externo.
+
+    Devuelve `(mejor_c, curva)`, donde `curva` lleva el AUC interno medio y su
+    dispersión para CADA valor de la rejilla. La curva se guarda en
+    `resultados/tuning_c.csv`: con sólo el argmax no se puede saber si la C
+    ganadora lo fue por ser mejor o por desempate sobre una curva plana.
+
+    DESEMPATE, deliberado: la comparación es `>` estricta y la rejilla se
+    recorre ASCENDENTE, así que ante dos C con el mismo AUC interno medio gana
+    la más PEQUEÑA, o sea la regularización más fuerte. Es la elección
+    defendible (el modelo más simple de los que empatan) y está documentada en
+    CLAUDE.md; antes era un accidente del orden de iteración.
 
     CAVEAT QUE HAY QUE SABER DEFENDER: la C se elige usando TODO el train
     externo, incluidos los mismos folds internos que después generan las
@@ -89,7 +145,10 @@ def elegir_c(X: np.ndarray, y: np.ndarray, folds_internos, semilla: int) -> floa
     La alternativa (un tercer nivel de CV para elegir C dentro de cada fold
     interno) es correcta pero multiplica el cómputo por 3.
     """
+    from sklearn.metrics import roc_auc_score
+
     mejor_c, mejor_puntaje = REJILLA_C[0], -np.inf
+    curva = []
     for C in REJILLA_C:
         puntajes = []
         for idx_tr, idx_va in folds_internos:
@@ -97,13 +156,17 @@ def elegir_c(X: np.ndarray, y: np.ndarray, folds_internos, semilla: int) -> floa
             p = _probabilidad(pipe, X[idx_va])
             # ROC-AUC como criterio de tuning: no necesita umbral, así que no
             # mete una segunda decisión dentro de la primera.
-            from sklearn.metrics import roc_auc_score
-
             puntajes.append(roc_auc_score(y[idx_va], p))
         medio = float(np.mean(puntajes))
-        if medio > mejor_puntaje:
+        curva.append({
+            "C": C,
+            "auc_interno_medio": medio,
+            "auc_interno_sd": float(np.std(puntajes, ddof=1)) if len(puntajes) > 1 else 0.0,
+            "auc_por_fold_interno": [float(v) for v in puntajes],
+        })
+        if medio > mejor_puntaje:  # estricta: el empate se queda con la C menor
             mejor_c, mejor_puntaje = C, medio
-    return mejor_c
+    return mejor_c, curva
 
 
 # ------------------------------------------------- construcción out-of-fold
@@ -176,6 +239,8 @@ def construir_p_del_fold(
     p_train = np.full((n_train, len(nombres)), np.nan)
     p_test = np.full((n_test, len(nombres)), np.nan)
     c_elegida: dict[str, float] = {}
+    curva_c: dict[str, list[dict]] = {}
+    umbral: dict[str, float] = {}
 
     for j, nombre in enumerate(nombres):
         X = matrices[nombre]
@@ -190,8 +255,9 @@ def construir_p_del_fold(
         X_test_ext = X[idx_test_ext]
 
         # La C se elige con la CV interna, nunca mirando el test externo.
-        C = elegir_c(X_train_ext, y_train, folds_internos, semilla)
+        C, curva = elegir_c(X_train_ext, y_train, folds_internos, semilla)
         c_elegida[nombre] = C
+        curva_c[nombre] = curva
 
         # --- p_train: predicciones out-of-fold dentro del train externo -------
         for pos_tr, pos_va in folds_internos:
@@ -222,6 +288,12 @@ def construir_p_del_fold(
     if np.isnan(p_test).any():
         raise AssertionError(f"fold {fold}: p_test tiene NaN")
 
+    # El umbral se elige AQUÍ, con `p_train` ya completa: son las predicciones
+    # out-of-fold del train externo, así que el fold de test no ha participado.
+    # Se aplica tal cual al fold externo en 04_base.py, sin reajustar.
+    for j, nombre in enumerate(nombres):
+        umbral[nombre] = umbral_balanceado(y_train, p_train[:, j])
+
     return ResultadoFold(
         fold=fold,
         p_train=p_train,
@@ -229,6 +301,8 @@ def construir_p_del_fold(
         y_train=y_train,
         y_test=y_test,
         c_elegida=c_elegida,
+        curva_c=curva_c,
+        umbral=umbral,
     )
 
 

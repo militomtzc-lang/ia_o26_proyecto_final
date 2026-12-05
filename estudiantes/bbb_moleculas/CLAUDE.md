@@ -15,7 +15,9 @@
   conflicto de merge en cada push, porque los dos lo editan para añadir su matriz.
 - El control de pesos sin entrenar se llama `<modelo>_aleatorio`, por ejemplo
   `chemberta_aleatorio`. Ni `encoder_aleatorio` (no dice de qué modelo es el
-  control, y con MoLFormer y SELFormer habrá tres) ni `chemberta_random` (el
+  control, y si algún día se añadiera otro modelo habría dos controles sin forma
+  de distinguirlos; hoy el alcance es un solo modelo fundacional) ni
+  `chemberta_random` (el
   código y los nombres van en español).
 - La validación cruzada es anidada. Hiperparámetros sólo en el loop interno.
 - La matriz de stacking P contiene SÓLO predicciones out-of-fold. Una predicción de
@@ -385,25 +387,93 @@ Dos cosas que NO prueba esta enmienda, y conviene no sobrevender en la entrega:
 - Un R² alto de `chemberta_aleatorio` dice que la información está **presente y
   extraíble linealmente**, no que el modelo de clasificación la use bien.
 
-### Conflictos de etiqueta en B3DB — PENDIENTE DE CONFIRMAR
+### Conflictos de etiqueta en B3DB — CONFIRMADA (2026-12-05)
 
 `01_limpia.py` **descarta** las InChIKeys que aparecen con etiquetas en conflicto
 (la misma molécula marcada BBB+ y BBB−). Razón: no hay respuesta correcta para
 esa molécula, y quedarse con una de las dos mete ruido que después se lee como
-error del modelo. La alternativa razonable es votación por mayoría de las filas.
+error del modelo. La alternativa razonable era votación por mayoría de las filas.
 
-No confirmado por santilopq. El script imprime cuántas descarta, así que el coste
-de la decisión se ve en cuanto corra.
+Confirmada por santilopq el 2026-12-05, y **ya no se puede cambiar sin recalcular
+todo**: la tabla, los splits congelados y las cinco matrices se construyeron con
+esta política, así que tocarla mueve el checksum de la lista de moléculas.
 
-### Umbral para la accuracy balanceada — PENDIENTE DE CONFIRMAR
+Coste exacto, medido ese día: **26 InChIKeys descartadas de 7286**, el 0.36 %.
+La cadena completa es 7807 filas del TSV → 7804 estandarizadas (3 SMILES no
+sobreviven) → 7286 InChIKeys distintas (518 filas eran duplicados) → **7260**
+tras quitar las 26 conflictivas.
+
+Lo que esta política NO resuelve, y está en el README: el filtro mira la
+InChIKey **completa**, así que dos estereoisómeros con etiquetas opuestas
+sobreviven los dos. Son 109 esqueletos, 338 filas.
+
+### Umbral para la accuracy balanceada — CONFIRMADA (2026-12-05)
 
 ROC-AUC no necesita umbral; la accuracy balanceada sí, y elegirlo mirando el fold
-externo contamina la métrica. Propuesta: elegirlo **dentro del loop interno** y
-aplicarlo tal cual al fold externo, reportando además la accuracy balanceada a
-**0.5 fijo** como columna de control. Si las dos difieren mucho, el umbral está
-sobreajustado y se ve en la tabla.
+externo contamina la métrica. Confirmada por santilopq el 2026-12-05 e
+implementada: se elige **dentro del train externo** y se reportan **las dos
+columnas**.
 
-No confirmado por santilopq todavía.
+- `bal_acc_interno` — umbral que maximiza la accuracy balanceada sobre las
+  predicciones **out-of-fold** del train externo (`p_train`), aplicado tal cual
+  al fold de test, sin reajustar. El fold externo no participa en la elección.
+  Lo calcula `apilado.umbral_balanceado`, con los candidatos que devuelve
+  `roc_curve`, que son exactamente los umbrales donde cambia la matriz de
+  confusión.
+- `bal_acc_05` — umbral neutro, **columna de control**. Si las dos difieren
+  mucho, el umbral está sobreajustado y se ve en la tabla.
+- `umbral_interno` — el valor elegido, guardado por fold y representación, para
+  que la columna anterior sea auditable y no un número que aparece sin origen.
+
+En el stack (`05_stack.py`) el umbral elegido sale del puntaje del NNLS sobre
+`p_train` con los pesos ya fijados, y el de control es `0.5 · Σw`, porque el
+puntaje del NNLS no es una probabilidad: vive en [0, Σw].
+
+Desempate de `umbral_balanceado`: `roc_curve` entrega los umbrales en orden
+descendente y `argmax` toma el primer máximo, así que un empate se lo lleva el
+umbral **más alto**, el más conservador para declarar permeable. Es una
+convención, no un resultado.
+
+### Desempate de la rejilla de C — regla deliberada (2026-12-05)
+
+En caso de empate en el AUC interno medio **se elige la C más pequeña**, es
+decir la **regularización más fuerte**.
+
+Cómo se implementa: la comparación en `apilado.elegir_c` es `>` estricta y
+`REJILLA_C` se recorre en orden **ascendente**, así que el primer máximo gana y
+los posteriores no lo desplazan. Eso ya era el comportamiento antes del
+2026-12-05, pero era un **accidente del orden de iteración**: nadie lo había
+elegido ni escrito, y habría cambiado en silencio si alguien reordenaba la
+rejilla o ponía `>=`. Queda como regla: de dos modelos que empatan en la
+métrica de tuning, se reporta el más simple.
+
+Cuánto importa la regla se lee en `resultados/tuning_c.csv`, que guarda el AUC
+interno medio de **cada** C y no sólo el argmax. Medido el 2026-12-05 sobre B3DB
+real: la curva **NO es plana**, tiene pendiente clara y un máximo interior bien
+definido, con una amplitud de 0.049 a 0.094 de AUC entre el mejor y el peor
+valor de C. El desempate se activa en **4 de 25 celdas** (otra C a menos de
+0.0005 de la ganadora), así que aquí es una regla de borde, no lo que decide el
+resultado. Si alguna vez la curva sale plana, esta misma instrumentación lo
+dirá; con sólo el argmax no se podría distinguir un caso del otro.
+
+Dónde cae el máximo de cada representación, promediando los cinco folds:
+
+| representación | C óptima | AUC interno | amplitud de la curva |
+|---|---|---|---|
+| ecfp4 | **1e-4** | 0.8835 | 0.086 |
+| mordred_imputado | 0.01 | 0.8852 | 0.068 |
+| mordred_sin_nan | 0.01 | 0.8845 | 0.091 |
+| chemberta | 0.01 | 0.8707 | 0.094 |
+| chemberta_aleatorio | 0.01 | 0.8298 | 0.049 |
+
+**Por qué hacía falta extender la rejilla, con el número que lo prueba:** el
+óptimo de `ecfp4` está en 1e-4, dos pasos por debajo del 0.01 que era el suelo
+de la rejilla vieja. Con el suelo viejo, ECFP4 ajustaba a 0.8456 de AUC interno
+en vez de 0.8835, y eso se trasladó al fold externo: **ECFP4 pasó de 0.857 a
+0.890 de ROC-AUC sólo por poder regularizar más**. No era que las huellas fueran
+peores; era que la rejilla no llegaba. Tiene sentido con 2048 columnas binarias
+y 5808 moléculas de entrenamiento: necesita mucha más penalización que 384
+columnas densas de ChemBERTa.
 
 ## Notas operativas
 

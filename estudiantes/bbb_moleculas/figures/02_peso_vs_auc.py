@@ -95,14 +95,21 @@ def main(argv=None) -> int:
             ),
         )
 
-    # Referencia de azar en el eje del AUC. En fracción de ejes para el eje Y,
-    # así la etiqueta nunca se sale por arriba.
-    ax.axvline(0.5, color=estilo.EJE, linewidth=1.0, linestyle=(0, (4, 3)), zorder=1)
-    ax.annotate(
-        "azar", xy=(0.5, 1.0), xycoords=("data", "axes fraction"),
-        xytext=(4, -6), textcoords="offset points",
-        fontsize=7.5, color=estilo.TINTA_SECUNDARIA, va="top", ha="left",
-    )
+    # Referencia de azar en el eje del AUC, SÓLO si cae dentro del rango que se
+    # está mirando. Sobre B3DB real todas las representaciones están entre 0.83
+    # y 0.89, así que el 0.5 queda muy fuera: dibujarlo igual metía una anotación
+    # a 0.33 de distancia del borde izquierdo, y con `bbox_inches="tight"` el
+    # lienzo crecía hasta volverse ilegible (la figura salía ~5000 px de ancho
+    # con el gráfico aplastado en la esquina derecha). Si no cabe, no se dibuja:
+    # la línea de peso cero de abajo ya da la referencia que importa aquí.
+    x0, x1 = ax.get_xlim()
+    if x0 <= 0.5 <= x1:
+        ax.axvline(0.5, color=estilo.EJE, linewidth=1.0, linestyle=(0, (4, 3)), zorder=1)
+        ax.annotate(
+            "azar", xy=(0.5, 1.0), xycoords=("data", "axes fraction"),
+            xytext=(4, -6), textcoords="offset points",
+            fontsize=7.5, color=estilo.TINTA_SECUNDARIA, va="top", ha="left",
+        )
     # Peso cero: la frontera entre "el meta-aprendiz la usa" y "la descarta".
     ax.axhline(0.0, color=estilo.EJE, linewidth=1.0, zorder=1)
 
