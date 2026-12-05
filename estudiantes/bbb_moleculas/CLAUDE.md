@@ -71,6 +71,12 @@ Las tres señales de que la estadística sigue sana, en esa salida:
 **0.000 en los cinco folds**, y su probing R² **negativo**. Si alguna de las tres
 se mueve, hay una fuga y no se sigue adelante.
 
+Estas tres valen **sólo para `--raiz sintetico`**. En datos reales el criterio es
+otro, y por qué cambió está en «Enmienda al control aleatorio», más abajo. No se
+aplican las tres al sandbox y las de abajo a los datos reales por descuido: son
+dos controles distintos porque `chemberta_aleatorio` mide dos cosas distintas en
+cada sitio.
+
 Y después, los datos de verdad. Esto **no se ha corrido nunca**:
 
     %PY% scripts\descargar_b3db.py          <- necesita tu OK, baja 2.6 MB
@@ -310,6 +316,74 @@ Efecto secundario que hay que saber: `SimpleImputer` **descarta** las columnas
 que están enteras en NaN en el train del fold, avisando. Es consistente dentro de
 cada fold, así que no es fuga; pero significa que "1613 columnas" es un máximo y
 que el número real que ve el modelo puede variar de un fold a otro.
+
+### Enmienda al control aleatorio (2026-12-05)
+
+Decidida por santilopq el 2026-12-05, al correr el pipeline sobre B3DB real por
+primera vez. **El criterio viejo no se violó: estaba mal especificado**, y queda
+escrito aquí con los números de las dos corridas para que se vea que la enmienda
+es razonada y no que el umbral se movió porque no gustaba el resultado.
+
+Criterio viejo: `chemberta_aleatorio` con peso de stacking **0.000 en los cinco
+folds** y probing R² **negativo**. Se cumplió exacto en el sandbox y se rompió en
+datos reales:
+
+| | sandbox sintético | B3DB real |
+|---|---|---|
+| ROC-AUC de `chemberta_aleatorio` | **0.483** | **0.834** |
+| peso de stacking | 0.000 ± 0.000 | 0.115 ± 0.072 |
+| probing R² medio | −0.017 | **+0.844** |
+
+Por qué cambia, y no es una fuga: en el sandbox la matriz de
+`chemberta_aleatorio` es **ruido por construcción**, así que ahí 0.000 y R²
+negativo son lo correcto. En datos reales, un transformer **sin entrenar** con
+mean-pooling no es ruido: es una **proyección aleatoria del conteo de tokens del
+SMILES**, y por tanto codifica composición, tamaño y heteroátomos, que predicen
+permeabilidad BBB de verdad. Es un **baseline de características aleatorias**, no
+un control de ruido.
+
+El probing lo confirma celda por celda, y esto es la evidencia, no la
+interpretación: `chemberta_aleatorio` acierta lo que se cuenta —`HeavyAtoms`
++0.994, `MolWt` +0.980, `FracCSP3` +0.923— y falla donde hace falta química:
+`HBD` +0.598, `RotB` +0.652, `MolLogP` +0.688. El ChemBERTa preentrenado mejora
+**justo ahí**: `HBD` 0.598 → 0.974, `RotB` 0.652 → 0.866, `MolLogP` 0.688 →
+0.963. Eso es lo que compra el preentrenamiento, y se ve mejor en el probing que
+en el AUC, donde la diferencia es de sólo +0.039 (0.873 contra 0.834).
+
+Criterio nuevo para datos reales, las dos condiciones a la vez:
+
+1. `chemberta_aleatorio` queda **por debajo** del ChemBERTa preentrenado en
+   ROC-AUC. Se cumple: 0.834 contra 0.873, y **en los cinco folds** por
+   separado.
+2. Su peso de stacking es el **menor de los cinco, en la media entre folds**. Se
+   cumple: 0.115, contra 0.163 del siguiente (`mordred_sin_nan`).
+
+**La condición 2 es sobre la media, y hay que decirlo porque por fold NO se
+cumple**: `chemberta_aleatorio` es el peso menor sólo en los folds 2, 3 y 4; en
+el fold 0 el menor es `mordred_sin_nan` (0.074 contra 0.147) y en el fold 1 es
+`mordred_imputado` (0.125 contra 0.216). No se promovió a «en los cinco folds»
+para que suene más fuerte: con cinco columnas correlacionadas, cuál queda última
+en un fold concreto es ruido del NNLS, y exigirlo por fold haría fallar el
+control por una razón que no es fuga. El invariante de «nunca una media sola»
+sigue en pie para lo que se **reporta**; esto es un umbral de control, y su
+dispersión está escrita arriba.
+
+Lo que este criterio **sigue detectando**, que es lo que importa: si
+`chemberta_aleatorio` igualara o superara al preentrenado, o si el meta-aprendiz
+le diera el peso mayor, entonces el preentrenamiento no estaría aportando nada y
+habría que mirar el pipeline. Las tres vías de fuga reales se verificaron
+cerradas antes de correr: cero cruces de cluster en folds externos **y** en los
+15 pares de folds internos, embeddings calculados sólo desde SMILES sin ver
+etiquetas, y checksum de la lista de moléculas idéntico en las cinco matrices.
+
+Dos cosas que NO prueba esta enmienda, y conviene no sobrevender en la entrega:
+
+- Las filas de Mordred en el probing (**+0.998** y **+0.997**) son casi
+  tautológicas: los 10 descriptores del probing están en Mordred o son
+  combinaciones casi lineales de sus columnas. No se leen como «Mordred es mejor
+  representación», se leen como control de que el probing funciona.
+- Un R² alto de `chemberta_aleatorio` dice que la información está **presente y
+  extraíble linealmente**, no que el modelo de clasificación la use bien.
 
 ### Conflictos de etiqueta en B3DB — PENDIENTE DE CONFIRMAR
 
