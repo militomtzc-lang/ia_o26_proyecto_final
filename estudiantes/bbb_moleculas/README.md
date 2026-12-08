@@ -3,6 +3,8 @@
 Dada una molécula en formato SMILES, predecir si puede atravesar la barrera hematoencefálica.
 Proyecto final de IA (ITAM, otoño 2026). Equipo: `militomtzc-lang` y `santilopq`.
 
+La pregunta de fondo: ¿los modelos fundacionales moleculares (ChemBERTa-77M-MTR) producen mejores representaciones que las huellas y descriptores clásicos? Se compara bajo un solo protocolo, con apilamiento y probing para explicar el resultado.
+
 ## Cómo correrlo
 
 ```bash
@@ -59,7 +61,7 @@ Límites:
 
 `python scripts/entrenar_app.py` regenera los pesos, y sólo los escribe si reproducen esos cinco ROC-AUC.
 
-## Datos y modelos
+## Datos y modelos (primera fase, BBBP)
 
 - **BBBP** (Blood-Brain Barrier Penetration), de MoleculeNet: ~2 050 moléculas en SMILES con etiqueta binaria `p_np`
   (el CSV trae 2 050 filas; el artículo menciona 2 039 porque RDKit no puede leer ~11 SMILES).
@@ -73,7 +75,7 @@ python scripts/descargar_datos.py
 - Protocolo: *scaffold split* 80/10/10 con ROC-AUC, comparado contra separación al azar.
 - Límites: dataset pequeño, etiquetas de fuentes distintas y ruido en los compuestos moderadamente activos.
 
-## Cómo funciona
+## Cómo funciona (primera fase, BBBP)
 
 1. `src/datos.py`: limpia BBBP (SMILES inválidos, fragmento mayor, neutralizar, canonicalizar, deduplicar y quitar
    duplicados con etiquetas contradictorias: de 2 050 filas quedan 1 928) y calcula huellas Morgan y descriptores RDKit.
@@ -88,7 +90,7 @@ Para reproducir la tabla (necesita `pip install -r requirements.txt` y haber des
 python -m src.evaluar --semillas 10   # escribe resultados/resultados.csv y resultados/resumen.md
 ```
 
-## Resultados preliminares
+## Resultados preliminares (primera fase, BBBP)
 
 Ver `resultados/resumen.md`. Resumen: con huellas, el AUC cae de ~0.92 (azar) a ~0.69 (scaffold determinista), y bajo
 ese split un modelo de solo TPSA + peso molecular iguala al random forest. El scaffold aleatorizado es mucho más
@@ -141,15 +143,13 @@ moleculares» en general.
 que usan `src/datos.py` y `src/evaluar.py` de la primera fase.
 
 BBBP **no es validación externa de este trabajo**, y decirlo sería un error: los dos conjuntos se solapan en gran
-medida (medido por el equipo: ~89.6 % de BBBP aparece también en B3DB), porque B3DB se construyó agregando fuentes
+medida (medido con el estándar de limpieza del proyecto: 1823 de 1959 moléculas distintas de BBBP, es decir 93.1 %, aparecen también en B3DB limpio), porque B3DB se construyó agregando fuentes
 y BBBP es una de ellas. Un modelo entrenado en B3DB evaluado en BBBP estaría viendo mayormente moléculas que ya
 conoce, y el número saldría alto sin medir generalización. Mientras no haya un conjunto realmente independiente, la
 única evidencia de generalización de este proyecto son los **folds externos por cluster de Butina**, y así hay que
 leerla.
 
-**TODO (santilopq y militomtzc-lang):** confirmar la cifra de solape contra los CSV de las dos fuentes. El número de
-arriba viene de una medición del equipo y no está reproducido por un script de este repo; `datos/BBBP.csv` no está
-descargado en la máquina donde se escribió esta sección.
+La cifra se reproduce con `scripts/solape_bbbp_b3db.py`, que aborta si la tabla limpia no da el checksum `3575e74c…`. Con las mismas moléculas, 93.4 % sin quitar las de etiqueta en conflicto y 96.4 % por esqueleto (primer bloque de la InChIKey).
 
 #### Etiquetas en conflicto: se descartan (política confirmada)
 
@@ -234,13 +234,10 @@ de clase mayoritaria aparecen en todas las tablas como referencia.
 Dos preprints usan encoders moleculares **inicializados al azar** como control, que es exactamente el papel que
 aquí juega `chemberta_aleatorio`:
 
-- arXiv **2610.18651** — *Does Pretraining Teach Chemical Language Models Chemistry?*
-- arXiv **2607.02140** — *Probing Chemical Language Models*
+- arXiv **2610.18651** (Sieben y Zimmermann, 2026; versión v2, 14 oct 2026, taller AI4Science de NeurIPS 2026) — *Does Pretraining Teach Chemical Language Models Chemistry?* Estudia modelos de lenguaje químico en 64 conjuntos de propiedades moleculares. Reporta que las ganancias del preentrenamiento no escalan, que el rendimiento se satura por debajo de los baselines de gradient boosting, que solo el preentrenamiento supervisado con descriptores fisicoquímicos mejora de forma consistente, y que algunos modelos preentrenados quedan peor que un codificador inicializado al azar.
+- arXiv **2607.02140** (Karnysheva, Klakow y Lee, Universidad del Saarland; versión v2, 8 sep 2026) — *Probing Chemical Language Models: Effects of Pre-training and Fine-tuning*. Sondea 78 subestructuras moleculares en ocho modelos preentrenados y seis inicializados al azar. Reporta que el preentrenamiento mejora en general el conocimiento de la estructura molecular, sobre todo en las capas superiores, y que los modelos aleatorios ya codifican bien los anillos en la primera capa.
 
-**TODO (santilopq y militomtzc-lang):** confirmar las citas contra los PDF —título, autores, año y qué afirma cada
-uno— antes de la entrega. Aquí no se escribe ninguna afirmación sobre su contenido ni se dice que coincidan con
-este resultado: eso se redacta cuando los dos los hayamos leído. Lo único que esta sección afirma hoy es que
-existen y que el control aleatorio no es una idea nuestra.
+Ninguno de los dos prueba la pregunta de este trabajo (barrera hematoencefálica con splits por cluster ni el stacking con pesos); su lugar aquí es mostrar que el control con encoder aleatorio es una práctica ya usada, y que el primero apunta en la misma dirección que lo observado en este proyecto (el control aleatorio queda cerca del preentrenado: AUC 0.834 contra 0.873). No se afirma que los resultados coincidan más allá de eso.
 
 ## Entorno
 
