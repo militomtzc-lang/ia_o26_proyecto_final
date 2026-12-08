@@ -107,8 +107,8 @@ Lectura:
   cuya única columna es la propia etiqueta, este mismo código da 1.000 con etiquetas reales y 0.51 de
   media con permutadas, y por tanto «cumple». Lo que comprueba es que el ajuste y la evaluación no
   usan las etiquetas reales de train o de test por otra vía. Que las matrices no contienen etiquetas
-  se apoya en cómo se construyen (sólo desde el SMILES), no en esta prueba. Esto matiza la sección 2
-  de `docs/CONTROLES_ANTIFUGA.md`, que se lo atribuye a la permutación.
+  se apoya en cómo se construyen (sólo desde el SMILES), no en esta prueba. La sección 2 de
+  `docs/CONTROLES_ANTIFUGA.md` se lo atribuía a la permutación y se corrigió el 8 dic.
 - La permutación usa C fija: no pasa por la elección de C, el umbral ni el stacking NNLS.
 - El script original de Emilio (`07_controles.py`) no está en el repo: se siguió el protocolo escrito,
   no se comparó el código. Cómo generó él las permutaciones puede diferir.

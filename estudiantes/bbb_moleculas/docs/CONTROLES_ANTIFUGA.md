@@ -45,7 +45,9 @@ split por clusters evita.
 
 ## 2. Lectura honesta
 - **No se detecta fuga de etiquetas por estas vias.** No escribir "se descarta fuga": no se probo todo.
-- Lo que SI cubre: que las matrices no contienen informacion de las etiquetas (1.1), que el AUC del
+- Lo que SI cubre: que el ajuste y la evaluacion no usan las etiquetas reales por otra via (1.1; NO
+  prueba que las matrices esten libres de etiquetas, corregido el 8 dic por santilopq: ver la seccion 4
+  de `docs/CONTROLES_MORDRED.md`), que el AUC del
   control aleatorio se explica en gran parte por composicion y longitud del SMILES (1.2: 0.823 vs 0.834),
   y cuanta separacion real dan los clusters (1.3).
 - Lo que NO cubre:

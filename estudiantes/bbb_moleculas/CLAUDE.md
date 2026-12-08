@@ -355,7 +355,8 @@ en el AUC, donde la diferencia es de sólo +0.039 (0.873 contra 0.834).
 Criterio nuevo para datos reales, las dos condiciones a la vez:
 
 1. `chemberta_aleatorio` queda **por debajo** del ChemBERTa preentrenado en
-   ROC-AUC. Se cumple: 0.834 contra 0.873, y **en los cinco folds** por
+   ROC-AUC. Se cumple en la media, 0.834 contra 0.873, y en los folds 0 a 3. En
+   el fold 4 queda por encima (0.822 contra 0.815): **no** se cumple en los cinco por
    separado.
 2. Su peso de stacking es el **menor de los cinco, en la media entre folds**. Se
    cumple: 0.115, contra 0.163 del siguiente (`mordred_sin_nan`).
