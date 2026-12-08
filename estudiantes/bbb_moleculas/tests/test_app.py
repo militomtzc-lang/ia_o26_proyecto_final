@@ -71,6 +71,7 @@ def test_pagina_y_api(url):
     assert estado == 200 and "no apta para uso clínico" in html and "<svg" not in html
     estado, html = pedir(f"{url}/?smiles={quote(CAFEINA)}")
     assert estado == 200 and "<svg" in html and "~0.49" in html
+    assert "Lo superan 5 de los 5 modelos" in html
     estado, cuerpo = pedir(f"{url}/api/prediccion?smiles={quote(CAFEINA)}")
     assert estado == 200 and 0 <= json.loads(cuerpo)["probabilidad"] <= 1
 

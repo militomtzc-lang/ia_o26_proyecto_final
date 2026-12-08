@@ -59,6 +59,7 @@ dd strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 def bloque_resultado(r: dict) -> str:
     veredicto = "Predicción: atraviesa (BBB+)" if r["atraviesa"] else "Predicción: no atraviesa (BBB−)"
     modelos = " · ".join(f"{p:.2f}" for p in r["por_modelo"])
+    votos = sum(p >= r["umbral"] for p in r["por_modelo"])
     notas = ""
     if r["estandarizada"]:
         notas += (
@@ -81,7 +82,7 @@ def bloque_resultado(r: dict) -> str:
       <dt>Probabilidad media de atravesar</dt>
       <dd><strong>{r["probabilidad"]:.2f}</strong>
         <div class="nota">Se predice BBB+ desde {r["umbral"]:.2f}, la media de los umbrales que el
-        benchmark eligió en entrenamiento.</div></dd>
+        benchmark eligió en entrenamiento. Lo superan {votos} de los 5 modelos.</div></dd>
       <dt>Desviación entre los 5 modelos</dt>
       <dd><strong>± {r["desviacion"]:.3f}</strong>
         <div class="nota">Cada modelo: {modelos}. Mide cuánto discrepan; no es un intervalo de

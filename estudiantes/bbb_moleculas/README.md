@@ -9,7 +9,7 @@ Proyecto final de IA (ITAM, otoño 2026). Equipo: `militomtzc-lang` y `santilopq
 docker compose up --build
 ```
 
-Y luego abre <http://localhost:8000>. (Por ahora es el ejemplo de la plantilla; la app llega después del baseline.)
+Y luego abre <http://localhost:8000>. (Es la app: pega un SMILES y muestra la molécula y la predicción. Ver «La app».)
 
 ### Reproducir el benchmark
 
@@ -34,6 +34,31 @@ python src/05_stack.py        --raiz datos
 python src/06_probe.py        --raiz datos
 ```
 
+## La app
+
+`docker compose up --build` y abre <http://localhost:8000>. No hay que descargar nada: los pesos (`app/pesos/`) y las
+moléculas de entrenamiento (`app/entrenamiento.csv`) van en el repo. También responde JSON en
+`/api/prediccion?smiles=CCO`.
+
+Estandariza el SMILES igual que `src/01_limpia.py`, calcula su ECFP4 contada y promedia la probabilidad de **los cinco
+modelos de los folds externos**; no hay un modelo entrenado con todo B3DB. Muestra:
+
+- **Probabilidad media**, y BBB+ si llega a 0.68, la media de los `umbral_interno` de `ecfp4` en
+  `resultados/base_por_fold.csv`.
+- **Desviación entre los cinco modelos.**
+- **Similitud Tanimoto máxima** (ECFP4 binaria) con las moléculas de B3DB. En test, la mediana bajo Butina es ~0.49.
+
+Límites:
+
+- Demo académica, no apta para uso clínico. Entrenada en B3DB, **sin validación externa**.
+- El ROC-AUC por fold (0.914, 0.915, 0.879, 0.891, 0.850) es de cada modelo por separado. El promedio de los cinco y
+  su umbral medio no se han evaluado: toda molécula de B3DB la vieron cuatro de ellos.
+- La desviación mide desacuerdo entre modelos que comparten gran parte del entrenamiento. No es un intervalo de
+  confianza, y puede ser pequeña en una predicción equivocada.
+- ECFP4 se calcula sin estereoquímica: dos estereoisómeros reciben la misma predicción.
+
+`python scripts/entrenar_app.py` regenera los pesos, y sólo los escribe si reproducen esos cinco ROC-AUC.
+
 ## Datos y modelos
 
 - **BBBP** (Blood-Brain Barrier Penetration), de MoleculeNet: ~2 050 moléculas en SMILES con etiqueta binaria `p_np`
@@ -55,7 +80,7 @@ python scripts/descargar_datos.py
 2. `src/evaluar.py`: compara tres separaciones 80/10/10: al azar, scaffold aleatorizado (con semilla) y scaffold
    determinista estilo MoleculeNet. Modelos: mayoritaria, TPSA+MW, regresión logística y random forest sobre huellas
    y descriptores. Métricas: ROC-AUC, PR-AUC, MCC y accuracy balanceada (umbral elegido en validación).
-3. Pendiente: app web que dibuja la molécula y muestra la predicción con su incertidumbre.
+3. `main.py` y `app/`: app web que dibuja la molécula y muestra la predicción con su incertidumbre.
 
 Para reproducir la tabla (necesita `pip install -r requirements.txt` y haber descargado los datos):
 
