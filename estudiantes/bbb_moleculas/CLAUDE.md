@@ -333,7 +333,7 @@ datos reales:
 | | sandbox sintético | B3DB real |
 |---|---|---|
 | ROC-AUC de `chemberta_aleatorio` | **0.483** | **0.834** |
-| peso de stacking | 0.000 ± 0.000 | 0.115 ± 0.072 |
+| peso de stacking | 0.000 ± 0.000 | 0.121 ± 0.076 (tras ampliar la rejilla de C, 34ed0c5) |
 | probing R² medio | −0.017 | **+0.844** |
 
 Por qué cambia, y no es una fuga: en el sandbox la matriz de
@@ -357,18 +357,12 @@ Criterio nuevo para datos reales, las dos condiciones a la vez:
 1. `chemberta_aleatorio` queda **por debajo** del ChemBERTa preentrenado en
    ROC-AUC. Se cumple: 0.834 contra 0.873, y **en los cinco folds** por
    separado.
-2. Su peso de stacking es el **menor de los cinco, en la media entre folds**. Se
-   cumple: 0.115, contra 0.163 del siguiente (`mordred_sin_nan`).
-
-**La condición 2 es sobre la media, y hay que decirlo porque por fold NO se
-cumple**: `chemberta_aleatorio` es el peso menor sólo en los folds 2, 3 y 4; en
-el fold 0 el menor es `mordred_sin_nan` (0.074 contra 0.147) y en el fold 1 es
-`mordred_imputado` (0.125 contra 0.216). No se promovió a «en los cinco folds»
-para que suene más fuerte: con cinco columnas correlacionadas, cuál queda última
-en un fold concreto es ruido del NNLS, y exigirlo por fold haría fallar el
-control por una razón que no es fuga. El invariante de «nunca una media sola»
-sigue en pie para lo que se **reporta**; esto es un umbral de control, y su
-dispersión está escrita arriba.
+2. Su peso de stacking es el **menor de los cinco, en la media entre folds**.
+   **NO se cumple con los resultados de 34ed0c5** (rejilla de C ampliada): el peso
+   del aleatorio es 0.121 ± 0.076 y el menor es `ecfp4` (0.040 ± 0.017).
+   `chemberta_aleatorio` es el peso menor solo en el fold 4; en los folds 0 a 3 el
+   menor es `ecfp4`. Con la rejilla anterior sí se cumplía (0.115 contra 0.163 de
+   `mordred_sin_nan`); ver la enmienda del 8 de diciembre más abajo.
 
 Lo que este criterio **sigue detectando**, que es lo que importa: si
 `chemberta_aleatorio` igualara o superara al preentrenado, o si el meta-aprendiz
@@ -386,6 +380,33 @@ Dos cosas que NO prueba esta enmienda, y conviene no sobrevender en la entrega:
   representación», se leen como control de que el probing funciona.
 - Un R² alto de `chemberta_aleatorio` dice que la información está **presente y
   extraíble linealmente**, no que el modelo de clasificación la use bien.
+
+### Enmienda del criterio anti-fuga (7-8 dic)
+
+El 4 de dic se esperaba que `chemberta_aleatorio` rindiera como azar (AUC ~ 0.5),
+calibrado sobre el sandbox sintético; con datos reales dio 0.834. El 5 de dic se
+reemplazó por «AUC por debajo del preentrenado y menor peso de stacking de los
+cinco». La primera condición se cumple (0.834 < 0.873); la segunda no: tras
+ampliar la rejilla de C, el peso del aleatorio es 0.121 ± 0.076 y el menor es
+`ecfp4` (0.040 ± 0.017); el aleatorio es el menor en 1 de 5 folds. Ambos
+criterios se fijaron o modificaron después de ver resultados, y se retiran: miden
+algo distinto a fuga, porque el control aleatorio es un baseline de
+características aleatorias que codifica composición y tamaño, no ruido. Se
+sustituyen por pruebas que sí pueden detectar fuga y cuyo umbral se fijó antes de
+correrlas: (1) permutación de etiquetas, ROC-AUC en 0.49–0.50 para `ecfp4`,
+`chemberta` y `chemberta_aleatorio`; (2) baseline de 11 conteos del SMILES, que
+alcanza 0.823, a 0.011 del aleatorio; (3) similitud máxima test→train, con
+16–22 % de las moléculas de test con un vecino ≥ 0.6 bajo Butina frente a 76 % en
+un split al azar.
+
+Límites, que no se pueden omitir: la permutación usó un pipeline simplificado
+(regresión logística con C = 0.01, no el loop interno completo) y **no incluyó
+Mordred**; la similitud residual de Butina puede inflar levemente el AUC. Una
+auditoría posterior con el pipeline real (`docs/AUDITORIA_VALIDACION.md`, tres de
+las cinco matrices) tampoco encontró señal con etiquetas barajadas, y mostró que
+el AUC depende de la similitud al entrenamiento (0.78–0.80 por debajo de 0.4;
+0.96–0.98 desde 0.6). Estas pruebas no encontraron fuga por esas vías; no
+demuestran que no exista por otras. Detalle: `docs/CONTROLES_ANTIFUGA.md`.
 
 ### Conflictos de etiqueta en B3DB — CONFIRMADA (2026-12-05)
 
