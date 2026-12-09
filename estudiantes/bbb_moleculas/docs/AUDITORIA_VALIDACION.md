@@ -52,3 +52,42 @@ supera a las huellas ni al control aleatorio.
 Solo 3 de las 5 matrices; una sola permutacion (no 20); la tabla por cubeta usa el stack de 3
 representaciones, no el de 5. Si cambian los resultados antes del congelamiento, hay que volver a
 correr el script.
+
+## Anexo: permutacion de etiquetas con Mordred (9 dic)
+
+Script: `scripts/permutacion_matriz.py` (corrido en la Mac de Emilio, entorno `molfm`). Las matrices
+`mordred_sin_nan.npy` y `mordred_imputado.npy` vienen de la computadora de Santiago (no estan en git);
+se comprobaron por sha256 contra los valores que Santiago envio (`6BF1989A...E097` y `CC22C8DB...DF36`)
+y por forma (7260 x 898 y 7260 x 1613) contra `manifests/mordred_*.manifest.json`. Umbral fijado antes
+de correr: |media - 0.50| <= 0.02. Protocolo: 20 permutaciones x 5 folds, regresion logistica C=0.01,
+mediana de imputacion dentro de cada fold.
+
+| Matriz | AUC medio con etiquetas barajadas | Distancia a 0.50 | Veredicto |
+|---|---|---|---|
+| mordred_sin_nan | 0.5012 | 0.0012 | OK |
+| mordred_imputado | 0.4983 | 0.0017 | OK |
+
+No se encontro senal por esta via. Limites: pipeline simplificado (no el loop interno completo) y
+una sola corrida; no sustituye una permutacion con el pipeline completo para estas dos matrices.
+En mordred_imputado el imputador descarta las columnas que quedan enteras en NaN en el train del fold.
+
+## Anexo: pipeline real con mordred_imputado y AUC por tramo de similitud (9 dic)
+
+Script: `scripts/auditoria_validacion_4matrices.py` (variante del anterior; acepta `MORDRED_IMPUTADO=ruta.npy`).
+Cuatro matrices: ecfp4, chemberta, chemberta_aleatorio y mordred_imputado. **No incluye mordred_sin_nan**,
+que no estaba en la maquina donde se corrio (solo se le hizo la permutacion). El AUC por fold de
+mordred_imputado reproduce `base_por_fold.csv` (.917/.901/.887/.884/.867; media .891). Stack de estas 4 matrices:
+.927/.910/.898/.893/.868, media .899 (el de las 5 matrices, en `stack_metricas_por_fold.csv`, es .898).
+
+AUC agrupado por similitud maxima al train (predicciones de los 5 folds):
+
+| similitud | n | chemberta | aleatorio | ecfp4 | mordred_imputado | stack (4) |
+|---|---:|---:|---:|---:|---:|---:|
+| < 0.4 | 2043 | .775 | .788 | .792 | .792 | .809 |
+| 0.4-0.5 | 1597 | .826 | .780 | .840 | .864 | .865 |
+| 0.5-0.6 | 2262 | .912 | .860 | .919 | .927 | .931 |
+| 0.6-0.7 | 663 | .963 | .944 | .982 | .979 | .980 |
+| >= 0.7 | 695 | .966 | .901 | .972 | .965 | .967 |
+
+Por debajo de 0.6 (4,102 moleculas) y desde 0.6 (1,358): el AUC sube con la cercania al entrenamiento en las
+cuatro representaciones; en moleculas nuevas (< 0.4) ChemBERTa no supera a las huellas ni a Mordred.
