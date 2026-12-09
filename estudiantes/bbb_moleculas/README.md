@@ -95,8 +95,10 @@ entre folds; la accuracy balanceada usa el umbral elegido dentro del train.
   ganador. ChemBERTa queda 0.017 por debajo de `ecfp4`, con diferencias por fold de 0.001 a 0.035.
 - **Stacking.** Combinar las cinco mejora a `mordred_imputado` en cuatro de cinco folds, 0.007 de media. El peso no mide
   calidad en solitario: `ecfp4` empata en el primer puesto y recibe el peso menor, mientras que ChemBERTa recibe el
-  segundo mayor ([figura](figures/02_peso_vs_auc.png)). Una lectura posible, **no medida en este trabajo**, es que la
-  información de `ecfp4` ya esté contenida en Mordred.
+  segundo mayor ([figura](figures/02_peso_vs_auc.png)). No sabemos por qué. La redundancia
+  con Mordred no basta para explicarlo: las predicciones de ChemBERTa se parecen más a las de `mordred_imputado` que las
+  de `ecfp4` (0.870 ± 0.014 contra 0.836 ± 0.022; correlación de Pearson out-of-fold, media de los cinco folds) y
+  aun así ChemBERTa recibe más peso.
 - **Qué aporta el preentrenamiento.** ChemBERTa supera a su versión sin entrenar en 0.039 de media y en cuatro de cinco
   folds. El probing muestra dónde: donadores de hidrógeno (R² 0.598 → 0.974), logP (0.688 → 0.963) y enlaces rotables
   (0.652 → 0.866). El tamaño ya lo recupera el modelo sin entrenar ([figura](figures/03_probing.png)).
