@@ -52,3 +52,21 @@ supera a las huellas ni al control aleatorio.
 Solo 3 de las 5 matrices; una sola permutacion (no 20); la tabla por cubeta usa el stack de 3
 representaciones, no el de 5. Si cambian los resultados antes del congelamiento, hay que volver a
 correr el script.
+
+## Anexo: permutacion de etiquetas con Mordred (9 dic)
+
+Script: `scripts/permutacion_matriz.py` (corrido en la Mac de Emilio, entorno `molfm`). Las matrices
+`mordred_sin_nan.npy` y `mordred_imputado.npy` vienen de la computadora de Santiago (no estan en git);
+se comprobaron por sha256 contra los valores que Santiago envio (`6BF1989A...E097` y `CC22C8DB...DF36`)
+y por forma (7260 x 898 y 7260 x 1613) contra `manifests/mordred_*.manifest.json`. Umbral fijado antes
+de correr: |media - 0.50| <= 0.02. Protocolo: 20 permutaciones x 5 folds, regresion logistica C=0.01,
+mediana de imputacion dentro de cada fold.
+
+| Matriz | AUC medio con etiquetas barajadas | Distancia a 0.50 | Veredicto |
+|---|---|---|---|
+| mordred_sin_nan | 0.5012 | 0.0012 | OK |
+| mordred_imputado | 0.4983 | 0.0017 | OK |
+
+No se encontro senal por esta via. Limites: pipeline simplificado (no el loop interno completo) y
+una sola corrida; no sustituye una permutacion con el pipeline completo para estas dos matrices.
+En mordred_imputado el imputador descarta las columnas que quedan enteras en NaN en el train del fold.
