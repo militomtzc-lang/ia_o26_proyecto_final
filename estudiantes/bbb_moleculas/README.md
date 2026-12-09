@@ -61,6 +61,60 @@ Límites:
 
 `python scripts/entrenar_app.py` regenera los pesos, y sólo los escribe si reproducen esos cinco ROC-AUC.
 
+## Resultados (B3DB)
+
+**Respuesta corta:** en este protocolo, ChemBERTa-77M-MTR **no** supera a las representaciones clásicas. `ecfp4` y
+`mordred_imputado` quedan por encima de él en los cinco folds, y empatan entre sí. En el fold 2 el margen de `ecfp4`
+sobre ChemBERTa es de sólo 0.0008 (0.8789 contra 0.8781): en la práctica, un empate.
+
+Regresión logística L2 sobre cada matriz, 7260 moléculas, cinco folds externos por cluster de Butina. Media ± desviación
+entre folds; la accuracy balanceada usa el umbral elegido dentro del train.
+
+| representación | ROC-AUC | F0 | F1 | F2 | F3 | F4 | accuracy balanceada |
+|---|---|---|---|---|---|---|---|
+| stack NNLS (las cinco) | 0.898 ± 0.023 | 0.928 | 0.910 | 0.897 | 0.892 | 0.866 | 0.807 ± 0.028 |
+| `mordred_imputado` | 0.891 ± 0.019 | 0.917 | 0.901 | 0.887 | 0.884 | 0.867 | 0.804 ± 0.021 |
+| `ecfp4` | 0.890 ± 0.027 | 0.914 | 0.915 | 0.879 | 0.891 | 0.850 | 0.801 ± 0.031 |
+| `mordred_sin_nan` | 0.884 ± 0.024 | 0.920 | 0.893 | 0.879 | 0.870 | 0.858 | 0.797 ± 0.033 |
+| `chemberta` | 0.873 ± 0.037 | 0.910 | 0.896 | 0.878 | 0.865 | 0.815 | 0.783 ± 0.030 |
+| `chemberta_aleatorio` | 0.834 ± 0.010 | 0.847 | 0.842 | 0.832 | 0.828 | 0.822 | 0.775 ± 0.016 |
+| `mayoritaria` | 0.500 ± 0.000 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 ± 0.000 |
+
+![Benchmark: ROC-AUC y accuracy balanceada por representación](figures/01_benchmark.png)
+
+| representación | peso en el stack | R² medio del probing | ROC-AUC sin vecinos ≥ 0.6 en train |
+|---|---|---|---|
+| `mordred_imputado` | 0.385 ± 0.134 | 0.998 ± 0.005 | 0.869 ± 0.014 |
+| `ecfp4` | 0.040 ± 0.017 | 0.941 ± 0.008 | 0.861 ± 0.023 |
+| `mordred_sin_nan` | 0.215 ± 0.104 | 0.997 ± 0.007 | 0.860 ± 0.020 |
+| `chemberta` | 0.250 ± 0.042 | 0.952 ± 0.004 | 0.847 ± 0.036 |
+| `chemberta_aleatorio` | 0.121 ± 0.076 | 0.844 ± 0.007 | 0.817 ± 0.007 |
+| `mayoritaria` | no entra | no aplica | 0.500 ± 0.000 |
+
+- **Benchmark.** `mordred_imputado` y `ecfp4` difieren en 0.002 de media, y cuál gana cambia según el fold: no hay
+  ganador. ChemBERTa queda 0.017 por debajo de `ecfp4`, con diferencias por fold de 0.001 a 0.035.
+- **Stacking.** Combinar las cinco mejora a `mordred_imputado` en cuatro de cinco folds, 0.007 de media. El peso no mide
+  calidad en solitario: `ecfp4` empata en el primer puesto y recibe el peso menor, mientras que ChemBERTa recibe el
+  segundo mayor ([figura](figures/02_peso_vs_auc.png)). Una lectura posible, **no medida en este trabajo**, es que la
+  información de `ecfp4` ya esté contenida en Mordred.
+- **Qué aporta el preentrenamiento.** ChemBERTa supera a su versión sin entrenar en 0.039 de media y en cuatro de cinco
+  folds. El probing muestra dónde: donadores de hidrógeno (R² 0.598 → 0.974), logP (0.688 → 0.963) y enlaces rotables
+  (0.652 → 0.866). El tamaño ya lo recupera el modelo sin entrenar ([figura](figures/03_probing.png)).
+
+Límites:
+
+- Las diferencias entre las primeras representaciones son menores que la dispersión entre folds. Son cinco folds y no
+  se hizo una prueba de significancia.
+- Sin vecinos cercanos en train (última columna) el ROC-AUC baja entre 0.017 y 0.029 en las cinco matrices.
+- El R² de Mordred es casi tautológico: sus columnas contienen los descriptores que se predicen.
+- Los controles no detectan fuga de etiquetas por las vías probadas; su alcance y lo que no cubren están en
+  `docs/CONTROLES_ANTIFUGA.md`, `docs/CONTROLES_MORDRED.md` y `docs/AUDITORIA_VALIDACION.md`.
+- La conclusión vale para ChemBERTa-77M-MTR con embeddings fijos y un clasificador lineal, no para todos los modelos
+  fundacionales ni para un modelo reajustado (*fine-tuning*).
+
+Valores por fold en `resultados/`: `base_por_fold.csv`, `stack_metricas_por_fold.csv`, `stack_pesos_por_fold.csv`,
+`probing_por_fold.csv` y `auc_por_similitud.csv`.
+
 ## Datos y modelos (primera fase, BBBP)
 
 - **BBBP** (Blood-Brain Barrier Penetration), de MoleculeNet: ~2 050 moléculas en SMILES con etiqueta binaria `p_np`

@@ -401,8 +401,12 @@ alcanza 0.823, a 0.011 del aleatorio; (3) similitud máxima test→train, con
 un split al azar.
 
 Límites, que no se pueden omitir: la permutación usó un pipeline simplificado
-(regresión logística con C = 0.01, no el loop interno completo) y **no incluyó
-Mordred**; la similitud residual de Butina puede inflar levemente el AUC. Una
+(regresión logística con C = 0.01, no el loop interno completo) y, al permutar
+sólo las etiquetas de train, **no detecta etiquetas metidas en las matrices**.
+Mordred se añadió el 8 de diciembre con el mismo umbral y lo cumple: 0.494 ± 0.064
+(`mordred_sin_nan`) y 0.494 ± 0.058 (`mordred_imputado`). La similitud residual de
+Butina acompaña a un AUC más alto: sin vecinos ≥ 0.6 en train, baja entre 0.017 y
+0.029 en las cinco matrices (`docs/CONTROLES_MORDRED.md`). Una
 auditoría posterior con el pipeline real (`docs/AUDITORIA_VALIDACION.md`, tres de
 las cinco matrices) tampoco encontró señal con etiquetas barajadas, y mostró que
 el AUC depende de la similitud al entrenamiento (0.78–0.80 por debajo de 0.4;
