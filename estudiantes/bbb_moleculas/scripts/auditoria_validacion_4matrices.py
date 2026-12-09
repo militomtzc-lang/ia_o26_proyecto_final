@@ -1,9 +1,9 @@
 """Auditoria independiente de la validacion (NO escribe nada dentro del repo).
 
 Corre con el entorno molfm, desde cualquier carpeta:
-    python ~/borradores_bbb/checks/09_auditoria_validacion.py splits
-    python ~/borradores_bbb/checks/09_auditoria_validacion.py real
-    python ~/borradores_bbb/checks/09_auditoria_validacion.py permutada
+    python scripts/auditoria_validacion_4matrices.py splits
+    python scripts/auditoria_validacion_4matrices.py real
+    python scripts/auditoria_validacion_4matrices.py permutada
 
 splits    : recalcula Butina desde cero y lo compara con congelados/splits.json;
             comprueba que cada cluster vive en un solo fold y mide la similitud
@@ -13,14 +13,14 @@ real      : corre el pipeline REAL del repo (apilado.construir_p_del_fold) con
             reporta AUC por fold y por cubeta de similitud.
 permutada : mismo pipeline con las etiquetas BARAJADAS (semilla fija). Si algo
             filtra informacion, el AUC sale > 0.5.
-Todo se guarda en ~/borradores_bbb/checks/salida/.
+Todo se guarda en ~/auditoria_salida/.
 """
 import sys
 import time
 from pathlib import Path
 
-PROY = Path("/Users/emiliomartinez/ia_o26_proyecto_final/estudiantes/bbb_moleculas")
-SALIDA = Path("/Users/emiliomartinez/borradores_bbb/checks/salida")
+PROY = Path(__file__).resolve().parent.parent
+SALIDA = Path.home() / "auditoria_salida"
 sys.path.insert(0, str(PROY))
 from src import hilos  # noqa: E402,F401
 
