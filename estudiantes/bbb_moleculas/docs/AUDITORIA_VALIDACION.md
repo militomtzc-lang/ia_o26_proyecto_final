@@ -70,3 +70,24 @@ mediana de imputacion dentro de cada fold.
 No se encontro senal por esta via. Limites: pipeline simplificado (no el loop interno completo) y
 una sola corrida; no sustituye una permutacion con el pipeline completo para estas dos matrices.
 En mordred_imputado el imputador descarta las columnas que quedan enteras en NaN en el train del fold.
+
+## Anexo: pipeline real con mordred_imputado y AUC por tramo de similitud (9 dic)
+
+Script: `scripts/auditoria_validacion_4matrices.py` (variante del anterior; acepta `MORDRED_IMPUTADO=ruta.npy`).
+Cuatro matrices: ecfp4, chemberta, chemberta_aleatorio y mordred_imputado. **No incluye mordred_sin_nan**,
+que no estaba en la maquina donde se corrio (solo se le hizo la permutacion). El AUC por fold de
+mordred_imputado reproduce `base_por_fold.csv` (.917/.901/.887/.884/.867; media .891). Stack de estas 4 matrices:
+.927/.910/.898/.893/.868, media .899 (el de las 5 matrices, en `stack_metricas_por_fold.csv`, es .898).
+
+AUC agrupado por similitud maxima al train (predicciones de los 5 folds):
+
+| similitud | n | chemberta | aleatorio | ecfp4 | mordred_imputado | stack (4) |
+|---|---:|---:|---:|---:|---:|---:|
+| < 0.4 | 2043 | .775 | .788 | .792 | .792 | .809 |
+| 0.4-0.5 | 1597 | .826 | .780 | .840 | .864 | .865 |
+| 0.5-0.6 | 2262 | .912 | .860 | .919 | .927 | .931 |
+| 0.6-0.7 | 663 | .963 | .944 | .982 | .979 | .980 |
+| >= 0.7 | 695 | .966 | .901 | .972 | .965 | .967 |
+
+Por debajo de 0.6 (4,102 moleculas) y desde 0.6 (1,358): el AUC sube con la cercania al entrenamiento en las
+cuatro representaciones; en moleculas nuevas (< 0.4) ChemBERTa no supera a las huellas ni a Mordred.
