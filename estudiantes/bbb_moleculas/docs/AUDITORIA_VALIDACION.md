@@ -45,7 +45,7 @@ supera a las huellas ni al control aleatorio.
    optimismo.
 3. Probing: Mordred contiene los descriptores RDKit objetivo, asi que R2 ~ 0.998 es casi tautologico.
 4. Las diferencias entre representaciones (~0.01 AUC) son del orden de la dispersion entre folds;
-   ecfp4 > chemberta en los 5 folds (+.004 a +.035).
+   ecfp4 > chemberta en los 5 folds (de +.001 a +.035; en el fold 2 es un empate practico).
 
 ## Limitaciones
 
